@@ -1,0 +1,2283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Winter Camp AI Showcase</title>
+
+  <!-- Shared Libraries: TensorFlow.js (loaded once) & Speech Commands -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/speech-commands@0.4.0/dist/speech-commands.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Three.js Import Map for Snow Globe -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+
+  <style>
+    /* ============================================================
+       GLOBAL & LAUNCHER STYLES
+       ============================================================ */
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #0b1622;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      color: #ffffff;
+    }
+    .hidden { display: none !important; }
+
+    /* Top-Left Global Quit / Menu Button */
+    #btn-global-quit {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      z-index: 9999;
+      padding: 10px 18px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 13px;
+      cursor: pointer;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+    #btn-global-quit:hover {
+      transform: translateY(-2px);
+      background: rgba(176, 32, 42, 0.95);
+    }
+
+    /* Launcher Front Page */
+    #view-launcher {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: radial-gradient(circle at top, #162a45 0%, #0b1622 75%);
+      text-align: center;
+    }
+
+    /* ============================================================
+       SCOPED STYLES: APP 1 (SANTA'S NIGHT DROP)
+       ============================================================ */
+    #view-sleigh {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #0b1622;
+    }
+    #view-sleigh #app-wrapper {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 32px;
+      width: 100%;
+      max-width: 1200px;
+    }
+    #view-sleigh #stage {
+      position: relative;
+      height: min(96vh, 1080px);
+      aspect-ratio: 480 / 720;
+      border-radius: 18px;
+      overflow: hidden;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, .55);
+      background: var(--snow-near, #eaf4ff);
+      touch-action: none;
+    }
+    #view-sleigh canvas { display: block; width: 100%; height: 100%; }
+
+    /* Teachable Machine Panel (Outside Canvas) */
+    #view-sleigh #tm-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      background: rgba(10, 20, 34, 0.85);
+      padding: 20px;
+      border-radius: 16px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, .35);
+      color: #fff;
+      width: 240px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    #view-sleigh #tm-panel h3 {
+      font-size: 14px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--ui-accent, #b0202a);
+      text-align: center;
+      font-weight: 800;
+    }
+    #view-sleigh #webcam-container canvas {
+      width: 100%;
+      height: auto;
+      border-radius: 8px;
+      display: block;
+      background: #000;
+    }
+    #view-sleigh #label-container {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    #view-sleigh .tm-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      background: rgba(255, 255, 255, 0.1);
+      padding: 6px 10px;
+      border-radius: 6px;
+    }
+
+    /* Sleigh HUD */
+    #view-sleigh #hud {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      color: var(--ui-text, #141e2e);
+      font-weight: 700;
+    }
+    #view-sleigh #hud-top { display: flex; justify-content: space-between; align-items: flex-start; }
+    #view-sleigh #hearts { display: flex; gap: 5px; }
+    #view-sleigh .heart {
+      width: 18px;
+      height: 18px;
+      border-radius: 4px 4px 8px 8px;
+      background: var(--ui-bad, #ce2c36);
+      box-shadow: 0 2px 0 rgba(0, 0, 0, .15);
+    }
+    #view-sleigh .heart.empty { background: rgba(0, 0, 0, .16); box-shadow: none; }
+    #view-sleigh #score-wrap { text-align: right; line-height: 1.15; }
+    #view-sleigh #score { font-size: 30px; letter-spacing: -.5px; }
+    #view-sleigh #best { font-size: 11px; opacity: .6; font-weight: 600; }
+    #view-sleigh #buffs { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+    #view-sleigh .buff {
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: .6px;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: var(--ui-good, #2e9664);
+      color: #fff;
+    }
+    #view-sleigh .buff.slow { background: #3c7ec8; }
+    #view-sleigh .buff.combo { background: var(--ui-accent, #b0202a); }
+    #view-sleigh #dirbar {
+      margin-top: auto;
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      font-size: 20px;
+      opacity: .35;
+    }
+    #view-sleigh .dir.on { opacity: 1; color: var(--ui-accent, #b0202a); }
+
+    /* Sleigh Screens & Buttons (Protected from Tailwind Reset) */
+    #view-sleigh .screen {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 28px;
+      text-align: center;
+      background: rgba(10, 20, 34, .62);
+      backdrop-filter: blur(3px);
+      color: #fff;
+      touch-action: none;
+    }
+    #view-sleigh .screen h1 { font-size: 38px; font-weight: 800; line-height: 1; letter-spacing: -1px; }
+    #view-sleigh .screen h2 { font-size: 26px; font-weight: 800; }
+    #view-sleigh .screen p { font-size: 13px; opacity: .85; max-width: 30ch; line-height: 1.5; }
+    #view-sleigh .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+    #view-sleigh button {
+      font: inherit;
+      font-weight: 800;
+      font-size: 13px;
+      padding: 11px 18px;
+      border: 0;
+      border-radius: 999px;
+      background: #fff;
+      color: var(--ui-text, #141e2e);
+      cursor: pointer;
+      transition: transform .08s, opacity .15s;
+    }
+    #view-sleigh button:hover { transform: translateY(-2px); }
+    #view-sleigh button:disabled { opacity: 0.5; cursor: not-allowed; }
+    #view-sleigh button.ghost { background: rgba(255, 255, 255, .16); color: #fff; }
+    #view-sleigh button.sel { background: var(--ui-accent, #b0202a); color: #fff; }
+    #view-sleigh .big { font-size: 16px; padding: 14px 30px; background: var(--ui-accent, #b0202a); color: #fff; }
+    #view-sleigh .tag { font-size: 10px; letter-spacing: 1.4px; opacity: .55; font-weight: 800; }
+    #view-sleigh #final { font-size: 52px; font-weight: 800; line-height: 1; }
+
+    /* ============================================================
+       SCOPED STYLES: APP 2 (3D SNOW GLOBE)
+       ============================================================ */
+    #view-globe {
+      width: 100vw;
+      height: 100vh;
+      position: relative;
+      background-color: #000000;
+      user-select: none;
+    }
+    #view-globe #webgl-container {
+      width: 100vw;
+      height: 100vh;
+      position: absolute;
+      top: 0;
+      left: 0;
+      z-index: 1;
+    }
+    #view-globe .ui-layer {
+      position: absolute;
+      z-index: 10;
+      pointer-events: none;
+    }
+    #view-globe .interactive-btn {
+      pointer-events: auto;
+      transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+      cursor: pointer;
+    }
+    #view-globe .interactive-btn:hover { transform: translateY(-2px) scale(1.03); }
+    #view-globe .interactive-btn:active { transform: translateY(1px) scale(0.98); }
+    #view-globe .glass-panel {
+      background: rgba(15, 20, 32, 0.85);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      box-shadow: 0 12px 40px 0 rgba(0, 0, 0, 0.85);
+    }
+    #view-globe .trigger-active { animation: pulseGlow 1.2s infinite alternate; }
+    @keyframes pulseGlow {
+      0% { border-color: rgba(245, 158, 11, 0.4); box-shadow: 0 0 15px rgba(245, 158, 11, 0.3); }
+      100% { border-color: rgba(245, 158, 11, 1); box-shadow: 0 0 35px rgba(245, 158, 11, 0.8); }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- GLOBAL NAVIGATION: Top-Left Quit / Menu Button -->
+  <button id="btn-global-quit" class="hidden">← Menu</button>
+
+  <!-- ============================================================
+       VIEW 0: FRONT PAGE LAUNCHER
+       ============================================================ -->
+  <div id="view-launcher">
+    <div class="mb-2 text-xs font-extrabold tracking-widest text-amber-400 uppercase">
+      Big Bang Academy • AI Winter Camp
+    </div>
+    <h1 class="text-4xl sm:text-5xl font-black tracking-tight text-white mb-3">
+      Choose Your AI Experience
+    </h1>
+    <p class="text-sm sm:text-base text-slate-300 max-w-md mb-10">
+      Select an interactive web application below. Only one AI sensor engine runs at a time.
+    </p>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-6 max-w-3xl w-full">
+      <!-- Card 1: Santa's Night Drop -->
+      <div id="launch-sleigh" class="group cursor-pointer rounded-3xl p-7 bg-slate-900/80 border border-slate-700/80 hover:border-red-500/80 hover:bg-slate-800/90 transition-all duration-200 shadow-2xl flex flex-col items-center text-center">
+        <div class="w-16 h-16 rounded-2xl bg-red-500/20 border border-red-500/40 flex items-center justify-center text-3xl mb-4 group-hover:scale-110 transition-transform">
+          🛷
+        </div>
+        <span class="px-3 py-1 rounded-full text-[11px] font-bold bg-red-500/20 text-red-300 mb-3">
+          VISION AI • WEBCAM
+        </span>
+        <h2 class="text-2xl font-extrabold text-white mb-2">Santa's Night Drop</h2>
+        <p class="text-xs text-slate-300 leading-relaxed mb-6">
+          Steer Santa's sleigh using body poses, touch, or keyboard controls. Collect gifts and dodge thunderclouds!
+        </p>
+        <span class="mt-auto px-6 py-2.5 rounded-full bg-red-600 group-hover:bg-red-500 text-white font-bold text-sm transition-colors">
+          Launch Sleigh Run →
+        </span>
+      </div>
+
+      <!-- Card 2: 3D Interactive Snow Globe -->
+      <div id="launch-globe" class="group cursor-pointer rounded-3xl p-7 bg-slate-900/80 border border-slate-700/80 hover:border-emerald-500/80 hover:bg-slate-800/90 transition-all duration-200 shadow-2xl flex flex-col items-center text-center">
+        <div class="w-16 h-16 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-3xl mb-4 group-hover:scale-110 transition-transform">
+          🔮
+        </div>
+        <span class="px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 mb-3">
+          AUDIO AI • MICROPHONE
+        </span>
+        <h2 class="text-2xl font-extrabold text-white mb-2">3D Magic Snow Globe</h2>
+        <p class="text-xs text-slate-300 leading-relaxed mb-6">
+          Explore a 3D winter village. Clap to light up the town, whoosh to trigger a snowstorm, and say "Ho Ho" for music!
+        </p>
+        <span class="mt-auto px-6 py-2.5 rounded-full bg-emerald-600 group-hover:bg-emerald-500 text-white font-bold text-sm transition-colors">
+          Launch Snow Globe →
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       VIEW 1: SANTA'S NIGHT DROP (SLEIGH RUN)
+       ============================================================ -->
+  <div id="view-sleigh" class="hidden">
+    <div id="app-wrapper">
+      <div id="stage">
+        <canvas id="game"></canvas>
+
+        <!-- HUD -->
+        <div id="hud" class="hidden">
+          <div id="hud-top">
+            <div id="hearts"></div>
+            <div id="score-wrap">
+              <div id="score">0</div>
+              <div id="best">BEST 0</div>
+            </div>
+          </div>
+          <div id="buffs"></div>
+          <div id="dirbar">
+            <span class="dir" id="dl">&#9664;</span>
+            <span class="dir" id="dn">&#9679;</span>
+            <span class="dir" id="dr">&#9654;</span>
+          </div>
+        </div>
+
+        <!-- START -->
+        <div class="screen" id="scr-start">
+          <div class="tag">TOP-VIEW SLEIGH RUN</div>
+          <h1>Santa's<br>Night Drop</h1>
+          <p id="how">Slide left and right. Grab the good stuff, dodge the bad stuff.</p>
+          <div class="tag">DIFFICULTY</div>
+          <div class="row" id="diffrow"></div>
+          <button class="big" id="btn-start">START RUN</button>
+          <p id="ctrlnote" style="font-size:11px"></p>
+        </div>
+
+        <!-- LOADING (Model) -->
+        <div class="screen hidden" id="scr-load">
+          <div class="tag">CONNECTING MODEL</div>
+          <h2 id="load-msg">Loading AI...</h2>
+          <p>Please allow camera permissions.</p>
+        </div>
+
+        <!-- PAUSE -->
+        <div class="screen hidden" id="scr-pause">
+          <h2>Paused</h2>
+          <div class="row">
+            <button id="btn-resume">Resume</button>
+            <button class="ghost" id="btn-quit">Restart</button>
+          </div>
+        </div>
+
+        <!-- GAME OVER -->
+        <div class="screen hidden" id="scr-over">
+          <div class="tag">RUN COMPLETE</div>
+          <div id="final">0</div>
+          <p id="overline"></p>
+          <div class="row">
+            <button class="big" id="btn-again">RUN AGAIN</button>
+            <button class="ghost" id="btn-menu">Difficulty</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Teachable Machine DOM Panel (Outside the Game Canvas) -->
+      <div id="tm-panel" class="hidden">
+        <h3>Camera Link</h3>
+        <div id="webcam-container"></div>
+        <div id="label-container"></div>
+        <button id="btn-toggle-cam" class="ghost" style="margin-top:12px; width:100%; border:1px solid rgba(255,255,255,0.2);">Use Keyboard/Touch</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       VIEW 2: 3D INTERACTIVE SNOW GLOBE
+       ============================================================ -->
+  <div id="view-globe" class="hidden">
+    <div id="webgl-container"></div>
+
+    <div class="ui-layer top-0 left-0 right-0 p-4 sm:p-6 flex flex-col items-center justify-center text-center">
+      <h1 class="text-2xl sm:text-4xl font-extrabold tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-red-400 via-amber-200 to-emerald-300 drop-shadow-md">
+        🎄 AI Voice & Sound Snow Globe ⛄
+      </h1>
+      <p class="text-xs sm:text-sm text-gray-300 mt-1 font-medium tracking-wide">
+        Powered by Teachable Machine Sound Recognition
+      </p>
+
+      <div class="mt-3 pointer-events-auto">
+        <button id="btn-start-ai" class="interactive-btn px-6 py-2.5 rounded-full bg-gradient-to-r from-amber-500 to-red-600 font-bold text-sm text-white shadow-lg flex items-center gap-2 border border-amber-300/40">
+          <span id="ai-btn-icon">🎙️</span>
+          <span id="ai-btn-text">Start Sound Controls</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="ui-layer top-24 right-4 sm:right-6 pointer-events-auto max-w-xs w-full hidden sm:block">
+      <div class="glass-panel rounded-2xl p-4 text-xs text-gray-200 flex flex-col gap-2">
+        <div class="flex items-center justify-between border-b border-gray-700/60 pb-2">
+          <span class="font-bold text-amber-400">AI Sound Detector</span>
+          <span id="ai-status-badge" class="px-2 py-0.5 rounded text-[10px] bg-gray-800 text-gray-400 font-semibold">Offline</span>
+        </div>
+
+        <div id="globe-label-container" class="flex flex-col gap-1.5 font-mono text-[11px] mt-1">
+          <div class="text-gray-400 italic">Click "Start Sound Controls" to enable mic</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="ui-layer bottom-0 left-0 right-0 p-4 flex justify-center items-center">
+      <div class="glass-panel rounded-2xl p-3 sm:p-4 flex flex-wrap gap-2 sm:gap-4 justify-center items-center max-w-2xl w-full">
+        <div id="card-clap" class="interactive-btn flex-1 min-w-[120px] glass-panel rounded-xl p-3 flex flex-col items-center justify-center text-center border border-amber-500/30">
+          <span class="text-xl">👏</span>
+          <span class="text-xs font-bold text-amber-400 mt-1">"CLAP"</span>
+          <span class="text-[11px] text-gray-300">Toggle Lights</span>
+        </div>
+
+        <div id="card-whoosh" class="interactive-btn flex-1 min-w-[120px] glass-panel rounded-xl p-3 flex flex-col items-center justify-center text-center border border-sky-500/30">
+          <span class="text-xl">💨</span>
+          <span class="text-xs font-bold text-sky-400 mt-1">"WHOOSH"</span>
+          <span class="text-[11px] text-gray-300">Snow Rain 1.5s</span>
+        </div>
+
+        <div id="card-hoho" class="interactive-btn flex-1 min-w-[120px] glass-panel rounded-xl p-3 flex flex-col items-center justify-center text-center border border-emerald-500/30">
+          <span class="text-xl">🎅</span>
+          <span class="text-xs font-bold text-emerald-400 mt-1">"HO HO"</span>
+          <span class="text-[11px] text-gray-300">Play Music 1 Loop</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       APPLICATION SCRIPT (MODULAR ENCAPSULATION)
+       ============================================================ -->
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    /* ############################################################
+       SECTION A: SANTA'S NIGHT DROP (5-ZONE ARCHITECTURE)
+       ############################################################ */
+
+    /* ============================================================
+       ZONE 1 — PALETTE                                 ** EDITABLE **
+       ============================================================ */
+    const PALETTE = {
+      snowFar:      [206, 226, 244],
+      snowNear:     [236, 246, 255],
+      pathBase:     [190, 212, 234],
+      pathMark:     [172, 196, 222],
+      drift:        [248, 252, 255],
+      treeBody:     [ 34,  92,  70],
+      treeSnow:     [234, 246, 253],
+      treeTrunk:    [ 88,  62,  46],
+      snowflake:    [255, 255, 255],
+      sleighBody:   [172,  30,  40],
+      sleighTrim:   [244, 202,  96],
+      sleighRunner: [118, 128, 142],
+      sleighSeat:   [136,  22,  32],
+      santaCoat:    [206,  44,  54],
+      santaBelt:    [ 40,  40,  48],
+      santaBuckle:  [244, 202,  96],
+      santaFur:     [252, 252, 254],
+      santaSkin:    [240, 198, 170],
+      santaBeard:   [250, 250, 252],
+      sackBody:     [112,  84, 162],
+      coalBody:     [ 44,  44,  50],
+      coalEdge:     [ 94,  94, 106],
+      coalEmber:    [234, 106,  38],
+      cloudBody:    [ 96, 102, 124],
+      cloudDark:    [ 58,  64,  84],
+      cloudBolt:    [255, 226,  92],
+      giftBody:     [ 58, 140, 108],
+      giftRibbon:   [246, 228, 124],
+      candyRed:     [214,  58,  70],
+      candyWhite:   [252, 252, 252],
+      cookieBody:   [202, 154,  88],
+      cookieEdge:   [174, 126,  66],
+      cookieChip:   [ 92,  58,  36],
+      starBody:     [255, 214,  92],
+      starCore:     [255, 248, 214],
+      fxHit:        [222,  62,  62],
+      fxGood:       [ 46, 160, 108],
+      fxShield:     [ 96, 190, 255],
+      uiText:       [ 18,  30,  46],
+      uiAccent:     [172,  30,  40],
+      uiGood:       [ 46, 150, 100],
+      uiBad:        [206,  44,  54],
+    };
+
+    /* ============================================================
+       ZONE 2 — SETTINGS                                ** EDITABLE **
+       ============================================================ */
+    const SETTINGS = {
+      view: { width: 480, height: 720 },
+      defaultDifficulty: "normal",
+      difficulty: {
+        easy:   { label: "Easy",   hp: 5, scrollSpeed: 150, spawnEvery: 1.15 },
+        normal: { label: "Normal", hp: 3, scrollSpeed: 205, spawnEvery: 0.90 },
+        hard:   { label: "Hard",   hp: 1, scrollSpeed: 265, spawnEvery: 0.68 },
+      },
+      player: {
+        size: 56, speed: 330, glide: 14, leanMax: 0.34, yFactor: 0.80, hitboxScale: 0.55, invulnerable: 1.5,
+      },
+      world: {
+        sideMargin: 26, speedRamp: 2.2, speedMax: 470, spawnRamp: 0.012, spawnMin: 0.34, collectChance: 0.42, minSpawnGap: 70,
+      },
+      scoring: { unitsPerPoint: 14, comboWindow: 2.6, comboMax: 5 },
+      weather: { flakes: 70, enabled: true },
+      debug: { showHitboxes: false },
+    };
+
+    /* ============================================================
+       ZONE 3 — CATALOG                                 ** EDITABLE **
+       ============================================================ */
+    const AVOID_CATALOG = [
+      {
+        id: "coal", label: "Lump of Coal", enabled: true, size: 42, speedFactor: 1.00, spawnWeight: 62, effect: "damage", value: 1, hitboxScale: 0.74, spin: 0.5, sway: { amp: 0, speed: 0 },
+        draw(g, s, P, t) {
+          const r = s * 0.5;
+          g.glow(0, 0, r * 1.25, P.coalEmber, 0.16);
+          g.poly([[-r*.86,-r*.22],[-r*.44,-r*.82],[ r*.24,-r*.90],[ r*.86,-r*.28],[ r*.62, r*.68],[-r*.18, r*.90],[-r*.80, r*.44]], P.coalBody);
+          g.poly([[-r*.36,-r*.44],[ r*.10,-r*.56],[ r*.30,-r*.08],[-r*.12, r*.06]], P.coalEdge, 0.5);
+          const pulse = 0.42 + 0.34 * Math.sin(t * 4.2);
+          g.circle( r*.16, r*.30, r*.17, P.coalEmber, pulse);
+          g.circle(-r*.40, r*.14, r*.10, P.coalEmber, pulse * 0.7);
+        },
+      },
+      {
+        id: "thundercloud", label: "Thundercloud", enabled: true, size: 66, speedFactor: 0.82, spawnWeight: 38, effect: "damage", value: 1, hitboxScale: 0.62, spin: 0, sway: { amp: 34, speed: 1.5 },
+        draw(g, s, P, t) {
+          const r = s * 0.5;
+          g.ellipse(-r*.44, r*.10, r*.56, r*.40, P.cloudDark, 0.95);
+          g.ellipse( r*.46, r*.14, r*.50, r*.36, P.cloudDark, 0.95);
+          g.ellipse( 0,    -r*.16, r*.72, r*.50, P.cloudBody);
+          g.ellipse(-r*.50,-r*.04, r*.46, r*.34, P.cloudBody);
+          g.ellipse( r*.50, 0,     r*.42, r*.32, P.cloudBody);
+          g.ellipse(-r*.14,-r*.34, r*.34, r*.24, P.cloudBody, 0.8);
+          if (Math.sin(t * 7.5) > 0.5) {
+            g.glow(0, r*.30, r*.80, P.cloudBolt, 0.34);
+            g.poly([[-r*.10,-r*.04],[ r*.13,-r*.04],[ r*.02, r*.30],[ r*.20, r*.28],[-r*.13, r*.86],[-r*.02, r*.36],[-r*.19, r*.36]], P.cloudBolt);
+          }
+        },
+      },
+    ];
+
+    const COLLECT_CATALOG = [
+      {
+        id: "gift", label: "Gift", enabled: true, size: 40, speedFactor: 1.00, spawnWeight: 54, effect: "score", value: 50, hitboxScale: 0.90, spin: 0.35, sway: { amp: 0, speed: 0 },
+        draw(g, s, P, t) {
+          g.roundRect(0, 0, s*.88, s*.88, s*.12, P.giftBody);
+          g.roundRect(-s*.20, -s*.20, s*.30, s*.30, s*.08, P.santaFur, 0.10);
+          g.rect(0, 0, s*.16, s*.88, P.giftRibbon);
+          g.rect(0, 0, s*.88, s*.16, P.giftRibbon);
+          g.circle(-s*.11, -s*.11, s*.12, P.giftRibbon);
+          g.circle( s*.11, -s*.11, s*.12, P.giftRibbon);
+          g.circle(0, 0, s*.06, P.giftBody, 0.5);
+        },
+      },
+      {
+        id: "candycane", label: "Candy Cane", enabled: true, size: 38, speedFactor: 1.05, spawnWeight: 28, effect: "score", value: 25, hitboxScale: 0.80, spin: 0, sway: { amp: 20, speed: 2.1 },
+        draw(g, s, P, t) {
+          g.push();
+          g.rotate(0.35);
+          const w = s * 0.20;
+          g.arcLine(0, -s*.18, s*.16, 0, Math.PI, w, P.candyWhite, 1, true);
+          g.line(s*.16, -s*.18, s*.16, s*.42, w, P.candyWhite);
+          for (let i = 0; i < 4; i++) {
+            const y = -s*.10 + i * s*.14;
+            g.line(s*.16 - w*.5, y, s*.16 + w*.5, y + s*.05, w*.34, P.candyRed);
+          }
+          g.line(-s*.19, -s*.20, -s*.11, -s*.13, w*.34, P.candyRed);
+          g.pop();
+        },
+      },
+      {
+        id: "cookie", label: "Cookie", enabled: true, size: 36, speedFactor: 0.95, spawnWeight: 11, effect: "heal", value: 1, hitboxScale: 0.88, spin: -0.4, sway: { amp: 0, speed: 0 },
+        draw(g, s, P, t) {
+          const r = s * 0.44;
+          g.circle(0, 0, r, P.cookieEdge);
+          g.circle(0, 0, r * 0.88, P.cookieBody);
+          g.circle(-r*.30,-r*.22, r*.15, P.cookieChip);
+          g.circle( r*.28,-r*.10, r*.13, P.cookieChip);
+          g.circle( r*.02, r*.34, r*.14, P.cookieChip);
+          g.circle(-r*.34, r*.26, r*.10, P.cookieChip);
+          g.circle( r*.36, r*.36, r*.09, P.cookieChip);
+          g.glow(0, 0, r * 1.5, P.fxGood, 0.14);
+        },
+      },
+      {
+        id: "star", label: "Lucky Star", enabled: true, size: 38, speedFactor: 1.10, spawnWeight: 7, effect: "shield", value: 5, hitboxScale: 0.90, spin: 1.1, sway: { amp: 0, speed: 0 },
+        draw(g, s, P, t) {
+          const R = s * 0.46, r = R * 0.44, pts = [];
+          for (let i = 0; i < 10; i++) {
+            const a = -Math.PI / 2 + i * Math.PI / 5;
+            const rad = i % 2 ? r : R;
+            pts.push([Math.cos(a) * rad, Math.sin(a) * rad]);
+          }
+          g.glow(0, 0, R * 1.7, P.starBody, 0.20 + 0.10 * Math.sin(t * 5));
+          g.poly(pts, P.starBody);
+          g.circle(0, 0, r * 0.68, P.starCore, 0.85);
+        },
+      },
+    ];
+
+    const PLAYER_DESIGN = {
+      draw(g, s, P, t, lean) {
+        const w = s, h = s * 1.22;
+        g.push();
+        g.rotate(lean * SETTINGS.player.leanMax);
+        g.roundRect(-w*.44, h*.03, w*.10, h*.84, w*.05, P.sleighRunner);
+        g.roundRect( w*.44, h*.03, w*.10, h*.84, w*.05, P.sleighRunner);
+        g.circle(-w*.44, -h*.40, w*.085, P.sleighRunner);
+        g.circle( w*.44, -h*.40, w*.085, P.sleighRunner);
+        g.roundRect(0, 0, w*.74, h*.86, w*.22, P.sleighBody);
+        g.roundRect(0, h*.34, w*.66, h*.22, w*.10, P.sleighSeat);
+        g.roundRect(0,-h*.37, w*.68, h*.09, w*.045, P.sleighTrim);
+        g.roundRect(0, h*.40, w*.66, h*.08, w*.04,  P.sleighTrim);
+        g.circle(0, h*.30, w*.20, P.sackBody);
+        g.circle(-w*.07, h*.25, w*.09, P.sackBody, 0.55);
+        g.roundRect(0, -h*.02, w*.48, h*.34, w*.15, P.santaCoat);
+        g.roundRect(-w*.27,-h*.09, w*.13, h*.22, w*.06, P.santaCoat);
+        g.roundRect( w*.27,-h*.09, w*.13, h*.22, w*.06, P.santaCoat);
+        g.rect(0, h*.10, w*.48, h*.06, P.santaBelt);
+        g.rect(0, h*.10, w*.09, h*.07, P.santaBuckle);
+        g.circle(0, -h*.11, w*.185, P.santaBeard);
+        g.circle(0, -h*.16, w*.125, P.santaSkin);
+        g.circle(0, -h*.21, w*.150, P.santaCoat);
+        g.circle(0, -h*.255, w*.145, P.santaFur);
+        g.circle(w*.03, -h*.34, w*.062, P.santaFur);
+        g.pop();
+      },
+    };
+
+    const BACKGROUND_LAYERS = [
+      { id: "ground", enabled: true, speedFactor: 0, tileHeight: 720, drawTile(g, W, H, P) { g.vgrad(W/2, H/2, W, H, P.snowFar, P.snowNear); } },
+      { id: "path", enabled: true, speedFactor: 1.0, tileHeight: 180, drawTile(g, W, H, P) { const m = SETTINGS.world.sideMargin; g.rect(W/2, H/2, W - m*2, H, P.pathBase, 0.55); g.line(m, 0, m, H, 2, P.pathMark, 0.5); g.line(W-m, 0, W-m, H, 2, P.pathMark, 0.5); g.roundRect(W/2, H*0.5, 5, H*0.34, 3, P.pathMark, 0.55); } },
+      { id: "drifts", enabled: true, speedFactor: 1.0, tileHeight: 260, drawTile(g, W, H, P, row) { for (let i = 0; i < 6; i++) { const rx = noise(row * 31 + i) * W; const ry = noise(row * 71 + i * 7) * H; const rw = 26 + noise(row * 17 + i * 3) * 66; g.ellipse(rx, ry, rw, rw * 0.34, P.drift, 0.5); } } },
+      { id: "decor", enabled: true, speedFactor: 1.0, tileHeight: 300, drawTile(g, W, H, P, row) { const m = SETTINGS.world.sideMargin; for (let i = 0; i < 4; i++) { const side = i % 2 === 0; const x = side ? noise(row*13+i) * (m - 4) + 4 : W - 4 - noise(row*29+i) * (m - 4); const y = noise(row*53 + i*11) * H; const sc = 0.7 + noise(row*97 + i) * 0.6; g.rect(x, y + 9*sc, 4*sc, 10*sc, P.treeTrunk); g.tri(x, y - 16*sc, x - 10*sc, y + 6*sc, x + 10*sc, y + 6*sc, P.treeBody); g.tri(x, y - 22*sc, x -  7*sc, y - 4*sc, x +  7*sc, y - 4*sc, P.treeBody); g.circle(x, y - 22*sc, 2.4*sc, P.treeSnow); } } },
+    ];
+
+    const WEATHER_DESIGN = { draw(g, r, P) { g.circle(0, 0, r, P.snowflake, 0.8); } };
+
+    /* ============================================================
+       ZONE 4 — CONTROL CONFIG                          ** EDITABLE **
+       ============================================================ */
+    const CONTROL_CONFIG = {
+      mode: "teachable",
+      modelURL: "https://teachablemachine.withgoogle.com/models/KJ47BXZ1-/",
+      confidence: 0.70,
+    };
+
+    /* ============================================================
+       ZONE 5 — ENGINE                      ** DRAFT — DO NOT EDIT **
+       ============================================================ */
+    const rgba = (c, a = 1) => "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + a + ")";
+    const clamp = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
+    const lerp  = (a, b, k) => a + (b - a) * k;
+    function noise(n) { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+
+    class ShapeKit {
+      constructor(ctx) { this.c = ctx; }
+      push()            { this.c.save(); }
+      pop()             { this.c.restore(); }
+      translate(x, y)   { this.c.translate(x, y); }
+      rotate(r)         { this.c.rotate(r); }
+      circle(x, y, r, col, a = 1) { const c = this.c; c.beginPath(); c.arc(x, y, Math.max(0, r), 0, 6.28319); c.fillStyle = rgba(col, a); c.fill(); }
+      ellipse(x, y, rx, ry, col, a = 1, rot = 0) { const c = this.c; c.beginPath(); c.ellipse(x, y, Math.max(0, rx), Math.max(0, ry), rot, 0, 6.28319); c.fillStyle = rgba(col, a); c.fill(); }
+      rect(x, y, w, h, col, a = 1) { this.c.fillStyle = rgba(col, a); this.c.fillRect(x - w / 2, y - h / 2, w, h); }
+      roundRect(x, y, w, h, r, col, a = 1) { const c = this.c; r = Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2); const l = x - w / 2, tp = y - h / 2, rt = x + w / 2, b = y + h / 2; c.beginPath(); c.moveTo(l + r, tp); c.arcTo(rt, tp, rt, b, r); c.arcTo(rt, b, l, b, r); c.arcTo(l, b, l, tp, r); c.arcTo(l, tp, rt, tp, r); c.closePath(); c.fillStyle = rgba(col, a); c.fill(); }
+      tri(x1, y1, x2, y2, x3, y3, col, a = 1) { this.poly([[x1, y1], [x2, y2], [x3, y3]], col, a); }
+      poly(pts, col, a = 1) { const c = this.c; if (!pts || pts.length < 3) return; c.beginPath(); c.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]); c.closePath(); c.fillStyle = rgba(col, a); c.fill(); }
+      line(x1, y1, x2, y2, w, col, a = 1) { const c = this.c; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.lineWidth = Math.max(0.1, w); c.lineCap = "round"; c.strokeStyle = rgba(col, a); c.stroke(); }
+      arcLine(x, y, r, a0, a1, w, col, a = 1, ccw = false) { const c = this.c; c.beginPath(); c.arc(x, y, Math.max(0, r), a0, a1, ccw); c.lineWidth = Math.max(0.1, w); c.lineCap = "round"; c.strokeStyle = rgba(col, a); c.stroke(); }
+      glow(x, y, r, col, a = 1) { const c = this.c; r = Math.max(0.1, r); const g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, rgba(col, a)); g.addColorStop(1, rgba(col, 0)); c.beginPath(); c.arc(x, y, r, 0, 6.28319); c.fillStyle = g; c.fill(); }
+      vgrad(x, y, w, h, top, bot, a = 1) { const c = this.c; const g = c.createLinearGradient(0, y - h / 2, 0, y + h / 2); g.addColorStop(0, rgba(top, a)); g.addColorStop(1, rgba(bot, a)); c.fillStyle = g; c.fillRect(x - w / 2, y - h / 2, w, h); }
+      text(x, y, str, size, col, a = 1, align = "center") { const c = this.c; c.font = "800 " + size + "px system-ui, sans-serif"; c.textAlign = align; c.textBaseline = "middle"; c.fillStyle = rgba(col, a); c.fillText(str, x, y); }
+    }
+
+    class Registry {
+      constructor(avoid, collect) { this.avoid = avoid; this.collect = collect; }
+      active(list) { return list.filter(d => d.enabled); }
+      pick(list) {
+        const pool = this.active(list);
+        if (!pool.length) return null;
+        let total = 0; pool.forEach(d => total += d.spawnWeight);
+        if (total <= 0) return pool[(Math.random() * pool.length) | 0];
+        let r = Math.random() * total;
+        for (const d of pool) { r -= d.spawnWeight; if (r <= 0) return d; }
+        return pool[pool.length - 1];
+      }
+      pickAvoid()   { return this.pick(this.avoid); }
+      pickCollect() { return this.pick(this.collect); }
+      hasAvoid()    { return this.active(this.avoid).length > 0; }
+      hasCollect()  { return this.active(this.collect).length > 0; }
+    }
+
+    class InputController {
+      constructor() { this.direction = 0; }
+      update() {}
+      dispose() {}
+    }
+
+    class ManualController extends InputController {
+      constructor() {
+        super();
+        this.left = false; this.right = false;
+        this.touchLeft = false; this.touchRight = false;
+
+        this._down = e => this._setKey(e, true);
+        this._up   = e => this._setKey(e, false);
+        this._touch = e => this._setTouch(e);
+        this._touchEnd = e => {
+          this.touchLeft = false; this.touchRight = false;
+          this._setTouch(e);
+        };
+
+        window.addEventListener("keydown", this._down);
+        window.addEventListener("keyup", this._up);
+        window.addEventListener("touchstart", this._touch, { passive: true });
+        window.addEventListener("touchmove", this._touch, { passive: true });
+        window.addEventListener("touchend", this._touchEnd);
+        window.addEventListener("touchcancel", this._touchEnd);
+      }
+
+      _setKey(e, v) {
+        const k = e.key.toLowerCase();
+        if (k === "arrowleft"  || k === "a") { this.left  = v; }
+        if (k === "arrowright" || k === "d") { this.right = v; }
+      }
+
+      _setTouch(e) {
+        this.touchLeft = false; this.touchRight = false;
+        const halfWidth = window.innerWidth / 2;
+        for (let i = 0; i < e.touches.length; i++) {
+          if (e.touches[i].clientX < halfWidth) this.touchLeft = true;
+          else this.touchRight = true;
+        }
+      }
+
+      update() {
+        const l = this.left || this.touchLeft;
+        const r = this.right || this.touchRight;
+        this.direction = (r ? 1 : 0) - (l ? 1 : 0);
+      }
+
+      dispose() {
+        window.removeEventListener("keydown", this._down);
+        window.removeEventListener("keyup", this._up);
+        window.removeEventListener("touchstart", this._touch);
+        window.removeEventListener("touchmove", this._touch);
+        window.removeEventListener("touchend", this._touchEnd);
+        window.removeEventListener("touchcancel", this._touchEnd);
+      }
+    }
+
+    class TeachableMachineController extends InputController {
+      constructor(cfg, webcamContainer, labelContainer) {
+        super();
+        this.cfg = cfg;
+        this.webcamContainer = webcamContainer;
+        this.labelContainer = labelContainer;
+        this.model = null;
+        this.webcam = null;
+        this.maxPredictions = 0;
+        this._pending = false;
+        this.isReady = false;
+        this.disposed = false;
+      }
+
+      static _loadScript(src) {
+        return new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          script.src = src;
+          script.onload = resolve;
+          script.onerror = () => reject(new Error("Failed to load script: " + src));
+          document.head.appendChild(script);
+        });
+      }
+
+      async init() {
+        const url = this.cfg.modelURL;
+        if (!url) throw new Error("Teachable Machine Model URL is missing.");
+
+        if (!window.tmImage) {
+          await TeachableMachineController._loadScript("https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8.5/dist/teachablemachine-image.min.js");
+        }
+
+        const modelURL = url + "model.json";
+        const metadataURL = url + "metadata.json";
+
+        this.model = await tmImage.load(modelURL, metadataURL);
+        if (this.disposed) return;
+
+        this.maxPredictions = this.model.getTotalClasses();
+        this.webcam = new tmImage.Webcam(200, 200, true);
+        await this.webcam.setup();
+        if (this.disposed) {
+          this.webcam.stop();
+          return;
+        }
+        await this.webcam.play();
+
+        this.webcamContainer.innerHTML = "";
+        this.webcamContainer.appendChild(this.webcam.canvas);
+
+        this.labelContainer.innerHTML = "";
+        for (let i = 0; i < this.maxPredictions; i++) {
+          const div = document.createElement("div");
+          div.className = "tm-label";
+          this.labelContainer.appendChild(div);
+        }
+        this.isReady = true;
+      }
+
+      update() {
+        if (!this.isReady || !this.webcam || this.disposed) return;
+        this.webcam.update();
+
+        if (this._pending) return;
+        this._pending = true;
+
+        this.model.predict(this.webcam.canvas).then(predictions => {
+          this._pending = false;
+          if (this.disposed) return;
+
+          let bestClass = "";
+          let highestProb = 0;
+
+          for (let i = 0; i < this.maxPredictions; i++) {
+            const p = predictions[i];
+            if (this.labelContainer.childNodes[i]) {
+              this.labelContainer.childNodes[i].innerHTML = `<span>${p.className}</span> <span>${(p.probability * 100).toFixed(0)}%</span>`;
+            }
+            if (p.probability > highestProb) {
+              highestProb = p.probability;
+              bestClass = p.className.toLowerCase();
+            }
+          }
+
+          let mappedDirection = 0;
+          if (highestProb >= this.cfg.confidence) {
+            if (bestClass.includes("left")) mappedDirection = -1;
+            else if (bestClass.includes("right")) mappedDirection = 1;
+          }
+          this.direction = mappedDirection;
+        }).catch(() => {
+          this._pending = false;
+        });
+      }
+
+      dispose() {
+        this.disposed = true;
+        this.isReady = false;
+        if (this.webcam) {
+          try { this.webcam.stop(); } catch (e) {}
+          this.webcam = null;
+        }
+        if (this.webcamContainer) this.webcamContainer.innerHTML = "";
+        if (this.labelContainer) this.labelContainer.innerHTML = "";
+      }
+    }
+
+    class InputManager {
+      constructor() {
+        this.manual = new ManualController();
+        this.tm = null;
+        this.useCamera = true;
+        this.direction = 0;
+      }
+      toggleMode() {
+        this.useCamera = !this.useCamera;
+        return this.useCamera;
+      }
+      update() {
+        if (this.useCamera && this.tm && this.tm.isReady) {
+          this.tm.update();
+          this.direction = this.tm.direction;
+        } else {
+          this.manual.update();
+          this.direction = this.manual.direction;
+        }
+      }
+      dispose() {
+        if (this.manual) this.manual.dispose();
+        if (this.tm) this.tm.dispose();
+      }
+    }
+
+    class BackgroundLayer {
+      constructor(def) { this.def = def; this.offset = 0; }
+      update(dt, speed) { this.offset = (this.offset + speed * this.def.speedFactor * dt) % this.def.tileHeight; }
+      draw(g, W, H, t) {
+        const th = this.def.tileHeight, start = -th + (this.offset % th);
+        let row = 0;
+        for (let y = start; y < H + th; y += th, row++) {
+          g.push(); g.translate(0, y);
+          this.def.drawTile(g, W, th, PALETTE, row + Math.floor(this.offset / th));
+          g.pop();
+        }
+      }
+    }
+    class Background {
+      constructor(defs) { this.layers = defs.filter(d => d.enabled).map(d => new BackgroundLayer(d)); }
+      update(dt, speed) { this.layers.forEach(l => l.update(dt, speed)); }
+      draw(g, W, H, t)  { this.layers.forEach(l => l.draw(g, W, H, t)); }
+    }
+
+    class Weather {
+      constructor(W, H) {
+        this.W = W; this.H = H; this.flakes = [];
+        if (!SETTINGS.weather.enabled) return;
+        for (let i = 0; i < SETTINGS.weather.flakes; i++)
+          this.flakes.push({ x: Math.random() * W, y: Math.random() * H, r: 1 + Math.random() * 2.6, v: 0.35 + Math.random() * 0.9, d: Math.random() * 6.28 });
+      }
+      update(dt, speed) {
+        for (const f of this.flakes) {
+          f.y += speed * f.v * dt; f.x += Math.sin(f.d += dt * 1.6) * 10 * dt;
+          if (f.y > this.H + 6) { f.y = -6; f.x = Math.random() * this.W; }
+        }
+      }
+      draw(g) { for (const f of this.flakes) { g.push(); g.translate(f.x, f.y); WEATHER_DESIGN.draw(g, f.r, PALETTE); g.pop(); } }
+    }
+
+    class Player {
+      constructor(W, H, maxHp) {
+        const P = SETTINGS.player;
+        this.W = W; this.size = P.size; this.x = W / 2; this.y = H * P.yFactor;
+        this.vx = 0; this.lean = 0; this.maxHp = maxHp; this.hp = maxHp;
+        this.invuln = 0; this.shield = 0; this.slow = 0; this.alive = true;
+      }
+      update(dt, dir) {
+        const P = SETTINGS.player;
+        this.vx = lerp(this.vx, dir * P.speed, clamp(P.glide * dt, 0, 1));
+        this.x += this.vx * dt;
+        const half = this.size * 0.5, lo = SETTINGS.world.sideMargin + half * 0.4, hi = this.W - SETTINGS.world.sideMargin - half * 0.4;
+        if (this.x < lo) { this.x = lo; this.vx = 0; }
+        if (this.x > hi) { this.x = hi; this.vx = 0; }
+        this.lean = lerp(this.lean, clamp(this.vx / P.speed, -1, 1), clamp(9 * dt, 0, 1));
+        this.invuln = Math.max(0, this.invuln - dt);
+        this.shield = Math.max(0, this.shield - dt);
+        this.slow   = Math.max(0, this.slow - dt);
+      }
+      bounds() { const s = SETTINGS.player.hitboxScale, w = this.size * s, h = this.size * 1.22 * s; return { x: this.x - w / 2, y: this.y - h / 2, w: w, h: h }; }
+      takeHit(n) {
+        if (this.invuln > 0) return "ignored";
+        if (this.shield > 0) { this.shield = 0; this.invuln = SETTINGS.player.invulnerable; return "blocked"; }
+        this.hp -= n; this.invuln = SETTINGS.player.invulnerable;
+        if (this.hp <= 0) { this.hp = 0; this.alive = false; }
+        return "hurt";
+      }
+      heal(n) { this.hp = Math.min(this.maxHp, this.hp + n); }
+      draw(g, t) {
+        if (this.invuln > 0 && Math.floor(t * 14) % 2 === 0) return;
+        g.push(); g.translate(this.x, this.y);
+        if (this.shield > 0) {
+          const a = 0.22 + 0.12 * Math.sin(t * 8);
+          g.glow(0, 0, this.size * 1.15, PALETTE.fxShield, a);
+          g.arcLine(0, 0, this.size * 0.78, 0, 6.28319, 2.5, PALETTE.fxShield, 0.7);
+        }
+        g.ellipse(0, this.size * 0.42, this.size * 0.34, this.size * 0.12, PALETTE.uiText, 0.10);
+        PLAYER_DESIGN.draw(g, this.size, PALETTE, t, this.lean);
+        g.pop();
+      }
+    }
+
+    class FallingObject {
+      constructor(def, x, y) { this.def = def; this.x = x; this.baseX = x; this.y = y; this.rot = 0; this.phase = Math.random() * 6.28; this.dead = false; }
+      update(dt, speed, H) {
+        this.y += speed * this.def.speedFactor * dt; this.rot += this.def.spin * dt;
+        if (this.def.sway.amp > 0) this.x = this.baseX + Math.sin(this.phase + performance.now() / 1000 * this.def.sway.speed) * this.def.sway.amp;
+        if (this.y - this.def.size > H) this.dead = true;
+      }
+      bounds() { const s = this.def.size * this.def.hitboxScale; return { x: this.x - s / 2, y: this.y - s / 2, w: s, h: s }; }
+      draw(g, t) { g.push(); g.translate(this.x, this.y); g.rotate(this.rot); this.def.draw(g, this.def.size, PALETTE, t + this.phase); g.pop(); }
+    }
+    class Obstacle    extends FallingObject { constructor(d, x, y) { super(d, x, y); this.category = "avoid"; } }
+    class Collectible extends FallingObject { constructor(d, x, y) { super(d, x, y); this.category = "collect"; } }
+
+    class Spawner {
+      constructor(registry, W) { this.reg = registry; this.W = W; this.timer = 0.6; this.lastX = -999; }
+      interval(elapsed, base) { return Math.max(SETTINGS.world.spawnMin, base - elapsed * SETTINGS.world.spawnRamp); }
+      update(dt, elapsed, base, entities) {
+        this.timer -= dt;
+        if (this.timer > 0) return;
+        this.timer = this.interval(elapsed, base);
+        const wantCollect = Math.random() < SETTINGS.world.collectChance;
+        let def = null, Kind = Obstacle;
+        if (wantCollect && this.reg.hasCollect())      { def = this.reg.pickCollect(); Kind = Collectible; }
+        else if (this.reg.hasAvoid())                  { def = this.reg.pickAvoid();   Kind = Obstacle; }
+        else if (this.reg.hasCollect())                { def = this.reg.pickCollect(); Kind = Collectible; }
+        if (!def) return;
+        const m = SETTINGS.world.sideMargin + def.size * 0.5 + def.sway.amp;
+        const lo = Math.min(m, this.W / 2), hi = Math.max(this.W - m, this.W / 2);
+        let x = lo + Math.random() * (hi - lo);
+        if (Math.abs(x - this.lastX) < SETTINGS.world.minSpawnGap) {
+          x = clamp(x + (x < this.W / 2 ? SETTINGS.world.minSpawnGap : -SETTINGS.world.minSpawnGap), lo, hi);
+        }
+        this.lastX = x;
+        entities.add(new Kind(def, x, -def.size));
+      }
+    }
+
+    class EntityManager {
+      constructor() { this.list = []; }
+      add(e) { this.list.push(e); }
+      update(dt, speed, H) { for (const e of this.list) e.update(dt, speed, H); this.list = this.list.filter(e => !e.dead); }
+      draw(g, t) { for (const e of this.list) e.draw(g, t); }
+    }
+    class CollisionSystem {
+      static overlap(a, b) { return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y; }
+      static check(player, entities) {
+        const events = [];
+        const pb = player.bounds();
+        for (const e of entities.list) {
+          if (e.dead) continue;
+          if (!CollisionSystem.overlap(pb, e.bounds())) continue;
+          if (e.category === "avoid") {
+            if (player.invuln > 0) continue;
+            events.push({ kind: "hit", def: e.def, x: e.x, y: e.y }); e.dead = true;
+          } else { events.push({ kind: "collect", def: e.def, x: e.x, y: e.y }); e.dead = true; }
+        }
+        return events;
+      }
+    }
+
+    class ScoreSystem {
+      constructor() { this.best = this._load(); this.reset(); }
+      reset() { this.score = 0; this.dist = 0; this.combo = 0; this.comboT = 0; }
+      get multiplier() { return clamp(1 + Math.floor(this.combo / 2), 1, SETTINGS.scoring.comboMax); }
+      travel(dt, speed) { this.dist += speed * dt; this.score += (speed * dt) / SETTINGS.scoring.unitsPerPoint; this.comboT = Math.max(0, this.comboT - dt); if (this.comboT === 0) this.combo = 0; }
+      award(v) { this.combo++; this.comboT = SETTINGS.scoring.comboWindow; const gained = Math.round(v * this.multiplier); this.score += gained; return gained; }
+      breakCombo() { this.combo = 0; this.comboT = 0; }
+      get display() { return Math.floor(this.score); }
+      finish() { if (this.display > this.best) { this.best = this.display; this._save(this.best); return true; } return false; }
+      _load() { try { return +localStorage.getItem("sleighBest") || 0; } catch (e) { return 0; } }
+      _save(v) { try { localStorage.setItem("sleighBest", v); } catch (e) {} }
+    }
+
+    class Popup {
+      constructor(x, y, text, col) { this.x = x; this.y = y; this.text = text; this.col = col; this.life = 0.85; }
+      update(dt) { this.y -= 34 * dt; this.life -= dt; }
+      draw(g) { g.text(this.x, this.y, this.text, 15, this.col, clamp(this.life / 0.85, 0, 1)); }
+    }
+
+    class Renderer {
+      constructor(canvas) {
+        this.canvas = canvas; this.ctx = canvas.getContext("2d"); this.g = new ShapeKit(this.ctx);
+        this._onResize = () => this.resize();
+        this.resize();
+        window.addEventListener("resize", this._onResize);
+      }
+      resize() {
+        const r = this.canvas.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2);
+        this.canvas.width  = Math.max(1, Math.round(r.width  * dpr)); this.canvas.height = Math.max(1, Math.round(r.height * dpr));
+        this.sx = this.canvas.width  / SETTINGS.view.width; this.sy = this.canvas.height / SETTINGS.view.height;
+      }
+      begin() { this.ctx.setTransform(this.sx, 0, 0, this.sy, 0, 0); this.ctx.clearRect(0, 0, SETTINGS.view.width, SETTINGS.view.height); }
+      dispose() { window.removeEventListener("resize", this._onResize); }
+    }
+
+    class UIManager {
+      constructor(game) {
+        this.game = game;
+        this.el = {};
+        ["hud","hearts","score","best","buffs","dl","dn","dr",
+         "scr-start","scr-load","scr-pause","scr-over","final","overline",
+         "diffrow","btn-start","btn-resume","btn-quit","btn-again","btn-menu",
+         "ctrlnote","how","tm-panel","webcam-container","label-container","btn-toggle-cam"].forEach(id => this.el[id] = document.getElementById(id));
+        this.applyTheme();
+        this.buildDifficulty();
+        this.bind();
+        this._hp = -1; this._score = -1;
+      }
+      applyTheme() {
+        const s = document.documentElement.style, set = (n, c) => s.setProperty(n, "rgb(" + c[0] + "," + c[1] + "," + c[2] + ")");
+        set("--ui-text", PALETTE.uiText); set("--ui-accent", PALETTE.uiAccent); set("--ui-good", PALETTE.uiGood); set("--ui-bad", PALETTE.uiBad); set("--snow-near", PALETTE.snowNear);
+      }
+      buildDifficulty() {
+        const row = this.el.diffrow; row.innerHTML = "";
+        for (const key in SETTINGS.difficulty) {
+          const d = SETTINGS.difficulty[key], b = document.createElement("button");
+          b.className = "ghost" + (key === this.game.difficulty ? " sel" : "");
+          b.textContent = d.label + " · " + d.hp + (d.hp === 1 ? " hit" : " hits");
+          b.onclick = () => { this.game.difficulty = key; this.buildDifficulty(); };
+          row.appendChild(b);
+        }
+      }
+      bind() {
+        this.el["btn-start"].onclick  = () => this.game.begin();
+        this.el["btn-resume"].onclick = () => this.game.resume();
+        this.el["btn-quit"].onclick   = () => this.game.toMenu();
+        this.el["btn-again"].onclick  = () => this.game.begin();
+        this.el["btn-menu"].onclick   = () => this.game.toMenu();
+
+        const btnToggle = this.el["btn-toggle-cam"];
+        if (btnToggle) {
+          btnToggle.textContent = "Switch to Manual (Touch/Key)";
+          btnToggle.classList.remove("sel");
+          btnToggle.onclick = () => {
+            const isCam = this.game.input.toggleMode();
+            btnToggle.textContent = isCam ? "Switch to Manual (Touch/Key)" : "Switch to Camera";
+            btnToggle.classList.toggle("sel", !isCam);
+          };
+        }
+
+        this._onKeyDown = e => {
+          const k = e.key.toLowerCase();
+          if (k === "p" || k === "escape") this.game.togglePause();
+          if (k === " " && this.game.state !== "playing" && this.game.state !== "loading") { e.preventDefault(); this.game.begin(); }
+        };
+        window.addEventListener("keydown", this._onKeyDown);
+
+        this.el.ctrlnote.textContent = CONTROL_CONFIG.mode === "teachable"
+          ? "AI Camera Control Active. Disable to use Touch/Keyboard."
+          : "Tap left/right sides or Use ← →";
+      }
+      screen(name) {
+        ["scr-start","scr-load","scr-pause","scr-over"].forEach(id => this.el[id].classList.toggle("hidden", id !== name));
+        this.el.hud.classList.toggle("hidden", name !== null && name !== "scr-pause");
+      }
+      showCam(on) { this.el["tm-panel"].classList.toggle("hidden", !on); }
+      setGameOver(score, best, isBest) {
+        this.el.final.textContent = score; this.el.overline.textContent = isBest ? "New personal best!" : "Best " + best;
+      }
+      refresh(game) {
+        const p = game.player, s = game.scoreSys;
+        if (p && p.hp !== this._hp) {
+          this._hp = p.hp; let html = "";
+          for (let i = 0; i < p.maxHp; i++) html += '<div class="heart' + (i < p.hp ? "" : " empty") + '"></div>';
+          this.el.hearts.innerHTML = html;
+        }
+        if (s.display !== this._score) {
+          this._score = s.display; this.el.score.textContent = s.display; this.el.best.textContent = "BEST " + Math.max(s.best, s.display);
+        }
+        let b = "";
+        if (p && p.shield > 0) b += '<div class="buff">SHIELD ' + p.shield.toFixed(1) + 's</div>';
+        if (p && p.slow > 0)   b += '<div class="buff slow">SLOW ' + p.slow.toFixed(1) + 's</div>';
+        if (s.multiplier > 1)  b += '<div class="buff combo">x' + s.multiplier + '</div>';
+        this.el.buffs.innerHTML = b;
+        const d = game.input.direction;
+        this.el.dl.classList.toggle("on", d < 0); this.el.dn.classList.toggle("on", d === 0); this.el.dr.classList.toggle("on", d > 0);
+      }
+      dispose() {
+        window.removeEventListener("keydown", this._onKeyDown);
+        this.showCam(false);
+      }
+    }
+
+    class Game {
+      constructor(canvas) {
+        this.W = SETTINGS.view.width; this.H = SETTINGS.view.height;
+        this.renderer = new Renderer(canvas);
+        this.registry = new Registry(AVOID_CATALOG, COLLECT_CATALOG);
+        this.input = new InputManager();
+        this.scoreSys = new ScoreSystem();
+        this.difficulty = SETTINGS.defaultDifficulty;
+        this.ui = new UIManager(this);
+        this.state = "menu"; this.time = 0; this.popups = []; this.player = null;
+        this.destroyed = false;
+        this.ui.screen("scr-start");
+        this.loop = this.loop.bind(this);
+        this.acc = 0; this.last = performance.now();
+        this.rafId = requestAnimationFrame(this.loop);
+      }
+
+      async begin() {
+        if (CONTROL_CONFIG.mode === "teachable" && !(this.input.tm instanceof TeachableMachineController)) {
+          this.state = "loading";
+          this.ui.screen("scr-load");
+
+          const tmController = new TeachableMachineController(CONTROL_CONFIG, this.ui.el["webcam-container"], this.ui.el["label-container"]);
+
+          try {
+            await tmController.init();
+            if (this.destroyed) { tmController.dispose(); return; }
+            this.input.tm = tmController;
+            this.ui.showCam(true);
+          } catch (error) {
+            if (this.destroyed) return;
+            console.warn("Could not start camera, falling back to keyboard/touch.", error);
+            this.ui.el.ctrlnote.textContent = "Camera failed to load. Use ← → or Touch left/right";
+            this.input.useCamera = false;
+            this.ui.showCam(false);
+          }
+        }
+        if (!this.destroyed) this.start();
+      }
+
+      start() {
+        const rules = SETTINGS.difficulty[this.difficulty];
+        this.rules = rules; this.player = new Player(this.W, this.H, rules.hp);
+        this.entities = new EntityManager(); this.spawner = new Spawner(this.registry, this.W);
+        this.background = new Background(BACKGROUND_LAYERS); this.weather = new Weather(this.W, this.H);
+        this.scoreSys.reset(); this.popups.length = 0; this.elapsed = 0; this.speed = rules.scrollSpeed;
+        this.state = "playing"; this.ui.screen(null); this.ui._hp = -1; this.ui._score = -1;
+        this.renderer.resize();
+      }
+      togglePause() {
+        if (this.state === "playing") { this.state = "paused"; this.ui.screen("scr-pause"); }
+        else if (this.state === "paused") this.resume();
+      }
+      resume() { if (this.state === "paused") { this.state = "playing"; this.ui.screen(null); } }
+      toMenu() { this.state = "menu"; this.ui.screen("scr-start"); }
+      gameOver() {
+        this.state = "over"; const isBest = this.scoreSys.finish();
+        this.ui.setGameOver(this.scoreSys.display, this.scoreSys.best, isBest);
+        this.ui.screen("scr-over");
+      }
+
+      applyEvents(events) {
+        for (const ev of events) {
+          if (ev.kind === "hit") {
+            const r = this.player.takeHit(ev.def.value || 1);
+            if (r === "blocked") this.popups.push(new Popup(ev.x, ev.y, "BLOCKED", PALETTE.fxShield));
+            else if (r === "hurt") {
+              this.scoreSys.breakCombo(); this.popups.push(new Popup(ev.x, ev.y, "-" + (ev.def.value || 1), PALETTE.fxHit));
+              if (!this.player.alive) this.gameOver();
+            }
+          } else {
+            const d = ev.def;
+            if (d.effect === "score") { const g = this.scoreSys.award(d.value); this.popups.push(new Popup(ev.x, ev.y, "+" + g, PALETTE.fxGood)); }
+            else if (d.effect === "heal") { this.player.heal(d.value || 1); this.popups.push(new Popup(ev.x, ev.y, "+HP", PALETTE.fxGood)); }
+            else if (d.effect === "shield") { this.player.shield = Math.max(this.player.shield, d.value || 4); this.popups.push(new Popup(ev.x, ev.y, "SHIELD", PALETTE.fxShield)); }
+            else if (d.effect === "slow") { this.player.slow = Math.max(this.player.slow, d.value || 3); this.popups.push(new Popup(ev.x, ev.y, "SLOW", PALETTE.fxShield)); }
+          }
+        }
+      }
+
+      step(dt) {
+        this.time += dt; this.input.update();
+        if (this.state !== "playing") return;
+        this.elapsed += dt;
+        let sp = Math.min(SETTINGS.world.speedMax, this.rules.scrollSpeed + this.elapsed * SETTINGS.world.speedRamp);
+        if (this.player.slow > 0) sp *= 0.55; this.speed = sp;
+        this.player.update(dt, this.input.direction);
+        this.spawner.update(dt, this.elapsed, this.rules.spawnEvery, this.entities);
+        this.entities.update(dt, sp, this.H);
+        this.applyEvents(CollisionSystem.check(this.player, this.entities));
+        this.background.update(dt, sp); this.weather.update(dt, sp); this.scoreSys.travel(dt, sp);
+        for (const p of this.popups) p.update(dt); this.popups = this.popups.filter(p => p.life > 0);
+      }
+
+      draw() {
+        const g = this.renderer.g; this.renderer.begin();
+        if (this.background) this.background.draw(g, this.W, this.H, this.time);
+        else g.vgrad(this.W / 2, this.H / 2, this.W, this.H, PALETTE.snowFar, PALETTE.snowNear);
+        if (this.entities) this.entities.draw(g, this.time);
+        if (this.player)   this.player.draw(g, this.time);
+        for (const p of this.popups) p.draw(g);
+        if (this.weather)  this.weather.draw(g);
+      }
+
+      loop(now) {
+        if (this.destroyed) return;
+        const raw = (now - this.last) / 1000; this.last = now; this.acc += Math.min(raw, 0.25); const FIXED = 1 / 60; let guard = 6;
+        while (this.acc >= FIXED && guard-- > 0) { this.step(FIXED); this.acc -= FIXED; }
+        this.draw(); if (this.player) this.ui.refresh(this);
+        this.rafId = requestAnimationFrame(this.loop);
+      }
+
+      destroy() {
+        this.destroyed = true;
+        if (this.rafId) cancelAnimationFrame(this.rafId);
+        this.input.dispose();
+        this.ui.dispose();
+        this.renderer.dispose();
+      }
+    }
+
+    /* Lifecycle Wrapper for Sleigh App */
+    class SleighApp {
+      constructor() {
+        this.viewEl = document.getElementById("view-sleigh");
+        this.game = null;
+      }
+      mount() {
+        this.viewEl.classList.remove("hidden");
+        this.game = new Game(document.getElementById("game"));
+      }
+      destroy() {
+        if (this.game) {
+          this.game.destroy();
+          this.game = null;
+        }
+        this.viewEl.classList.add("hidden");
+      }
+    }
+
+
+    /* ############################################################
+       SECTION B: 3D INTERACTIVE SNOW GLOBE (THREE.JS OOP)
+       ############################################################ */
+
+    class SnowGlobeModel {
+      constructor(containerElement) {
+        this.container = containerElement;
+        this.scene = null;
+        this.camera = null;
+        this.renderer = null;
+        this.orbitControls = null;
+
+        this.globeGroup = new THREE.Group();
+        this.villageGroup = new THREE.Group();
+        this.objectsGroup = new THREE.Group();
+        this.treeLightsArray = [];
+        this.streetLightsArray = [];
+        this.snowmanGroup = null;
+        this.groundSurfaceY = -2.1;
+
+        this.objectsGroup.position.set(0, this.groundSurfaceY, 0);
+        this.objectsGroup.scale.set(0.8, 0.8, 0.8);
+        this.villageGroup.add(this.objectsGroup);
+
+        this.initEngine();
+        this.buildCinematicLighting();
+        this.buildSnowGlobeContainer();
+        this.buildVillageTerrain();
+        this.buildDetailedVillageHouses();
+        this.buildPineForest();
+        this.buildStreetLights();
+        this.buildCentralChristmasTree();
+        this.buildSnowman();
+      }
+
+      initEngine() {
+        this.scene = new THREE.Scene();
+        this.scene.background = new THREE.Color(0x000000);
+
+        this.camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 1000);
+        this.camera.position.set(0, 2.0, 9.2);
+
+        this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" });
+        this.renderer.setSize(window.innerWidth, window.innerHeight);
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        this.renderer.shadowMap.enabled = true;
+        this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        this.renderer.toneMappingExposure = 1.25;
+
+        this.container.innerHTML = "";
+        this.container.appendChild(this.renderer.domElement);
+
+        this.orbitControls = new OrbitControls(this.camera, this.renderer.domElement);
+        this.orbitControls.enableDamping = true;
+        this.orbitControls.dampingFactor = 0.05;
+        this.orbitControls.minDistance = 4.5;
+        this.orbitControls.maxDistance = 16;
+        this.orbitControls.maxPolarAngle = Math.PI / 2 + 0.08;
+
+        this.scene.add(this.globeGroup);
+        this.globeGroup.add(this.villageGroup);
+      }
+
+      buildCinematicLighting() {
+        const hemiLight = new THREE.HemisphereLight(0x1e293b, 0x2d1810, 0.95);
+        this.scene.add(hemiLight);
+
+        const moonKeyLight = new THREE.DirectionalLight(0x7fb3ff, 1.8);
+        moonKeyLight.position.set(7, 12, 6);
+        moonKeyLight.castShadow = true;
+        moonKeyLight.shadow.mapSize.width = 1024;
+        moonKeyLight.shadow.mapSize.height = 1024;
+        moonKeyLight.shadow.bias = -0.0005;
+        this.scene.add(moonKeyLight);
+
+        const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.25);
+        rimLight.position.set(-8, 6, -8);
+        this.scene.add(rimLight);
+
+        const warmFill = new THREE.PointLight(0xffcc88, 0.75, 12);
+        warmFill.position.set(0, -0.5, 6);
+        this.scene.add(warmFill);
+      }
+
+      buildSnowGlobeContainer() {
+        const glassRadius = 3.8;
+        const glassGeo = new THREE.SphereGeometry(glassRadius, 64, 64);
+        const glassMat = new THREE.MeshPhysicalMaterial({
+          color: 0xffffff,
+          transmission: 0.92,
+          opacity: 1,
+          transparent: true,
+          roughness: 0.03,
+          ior: 1.45,
+          reflectivity: 0.95,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.05,
+          side: THREE.FrontSide,
+          depthWrite: false
+        });
+        const glassSphere = new THREE.Mesh(glassGeo, glassMat);
+        glassSphere.renderOrder = 10;
+        this.globeGroup.add(glassSphere);
+
+        const reflectMat = new THREE.MeshPhongMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.08,
+          shininess: 100,
+          side: THREE.BackSide,
+          depthWrite: false
+        });
+        const reflectSphere = new THREE.Mesh(glassGeo, reflectMat);
+        reflectSphere.renderOrder = 11;
+        this.globeGroup.add(reflectSphere);
+
+        const pedestalGeo = new THREE.CylinderGeometry(3.9, 4.3, 1.4, 64);
+        const pedestalMat = new THREE.MeshStandardMaterial({ color: 0x241407, roughness: 0.5 });
+        const pedestal = new THREE.Mesh(pedestalGeo, pedestalMat);
+        pedestal.position.y = -4.1;
+        pedestal.receiveShadow = true;
+        this.globeGroup.add(pedestal);
+
+        const ringGeo = new THREE.TorusGeometry(4.0, 0.12, 16, 64);
+        const goldMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.85, roughness: 0.15 });
+        const goldRing = new THREE.Mesh(ringGeo, goldMat);
+        goldRing.rotation.x = Math.PI / 2;
+        goldRing.position.y = -3.4;
+        this.globeGroup.add(goldRing);
+      }
+
+      buildVillageTerrain() {
+        const groundGeo = new THREE.CylinderGeometry(3.12, 2.35, 1.25, 64);
+        const groundMat = new THREE.MeshStandardMaterial({ color: 0xf0f8ff, roughness: 0.85 });
+        const ground = new THREE.Mesh(groundGeo, groundMat);
+        ground.position.y = -2.725;
+        ground.receiveShadow = true;
+        this.villageGroup.add(ground);
+
+        const pathCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-2.75, 0.02, 2.05),
+          new THREE.Vector3(-1.25, 0.02, 1.15),
+          new THREE.Vector3(0.0, 0.02, 0.75),
+          new THREE.Vector3(1.25, 0.02, -0.35),
+          new THREE.Vector3(2.55, 0.02, -1.55)
+        ]);
+        const pathGeo = new THREE.TubeGeometry(pathCurve, 32, 0.36, 8, false);
+        const pathMat = new THREE.MeshStandardMaterial({ color: 0x5a4d41, roughness: 0.95 });
+        const pathMesh = new THREE.Mesh(pathGeo, pathMat);
+        pathMesh.scale.set(1, 0.1, 1);
+        this.objectsGroup.add(pathMesh);
+      }
+
+      createDetailedHouse(config) {
+        const houseGroup = new THREE.Group();
+
+        const baseGeo = new THREE.BoxGeometry(config.w + 0.1, 0.2, config.d + 0.1);
+        const baseMat = new THREE.MeshStandardMaterial({ color: 0x4a4a4a, roughness: 0.9 });
+        const baseMesh = new THREE.Mesh(baseGeo, baseMat);
+        baseMesh.position.y = 0.1;
+        houseGroup.add(baseMesh);
+
+        const bodyGeo = new THREE.BoxGeometry(config.w, config.h, config.d);
+        const bodyMat = new THREE.MeshStandardMaterial({ color: config.wallColor, roughness: 0.75 });
+        const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
+        bodyMesh.position.y = 0.2 + config.h / 2;
+        bodyMesh.castShadow = true;
+        bodyMesh.receiveShadow = true;
+        houseGroup.add(bodyMesh);
+
+        const roofHeight = config.roofH || 0.65;
+        const roofGeo = new THREE.ConeGeometry(Math.max(config.w, config.d) * 0.86, roofHeight, 4);
+        const roofMat = new THREE.MeshStandardMaterial({ color: 0x3d1e10, roughness: 0.8 });
+        const roofMesh = new THREE.Mesh(roofGeo, roofMat);
+        roofMesh.position.y = 0.2 + config.h + roofHeight / 2;
+        roofMesh.rotation.y = Math.PI / 4;
+        roofMesh.castShadow = true;
+        houseGroup.add(roofMesh);
+
+        const snowRoofGeo = new THREE.ConeGeometry(Math.max(config.w, config.d) * 0.89, roofHeight * 0.52, 4);
+        const snowRoofMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
+        const snowRoofMesh = new THREE.Mesh(snowRoofGeo, snowRoofMat);
+        snowRoofMesh.position.y = 0.2 + config.h + roofHeight / 2 + 0.13;
+        snowRoofMesh.rotation.y = Math.PI / 4;
+        houseGroup.add(snowRoofMesh);
+
+        const chimneyGeo = new THREE.BoxGeometry(0.14, 0.5, 0.14);
+        const chimneyMat = new THREE.MeshStandardMaterial({ color: 0x5c2d12, roughness: 0.9 });
+        const chimney = new THREE.Mesh(chimneyGeo, chimneyMat);
+        chimney.position.set(config.w * 0.25, 0.2 + config.h + roofHeight * 0.42, 0);
+        houseGroup.add(chimney);
+
+        const doorGeo = new THREE.BoxGeometry(0.22, 0.4, 0.04);
+        const doorMat = new THREE.MeshStandardMaterial({ color: 0x2e1509 });
+        const door = new THREE.Mesh(doorGeo, doorMat);
+        door.position.set(0, 0.2 + 0.2, config.d / 2 + 0.02);
+        houseGroup.add(door);
+
+        const windowMat = new THREE.MeshStandardMaterial({ color: 0xffca36, emissive: 0xffaa00, emissiveIntensity: 0.95 });
+        const windowFrameMat = new THREE.MeshStandardMaterial({ color: 0x1f0e06 });
+
+        const winPositions = [
+          { x: config.w * 0.28, y: config.h * 0.65, z: config.d / 2 + 0.01 },
+          { x: -config.w * 0.28, y: config.h * 0.65, z: config.d / 2 + 0.01 },
+          { x: config.w / 2 + 0.01, y: config.h * 0.6, z: 0, rotY: Math.PI / 2 },
+          { x: -config.w / 2 - 0.01, y: config.h * 0.6, z: 0, rotY: -Math.PI / 2 }
+        ];
+
+        winPositions.forEach(p => {
+          const winGeo = new THREE.PlaneGeometry(0.2, 0.25);
+          const win = new THREE.Mesh(winGeo, windowMat);
+          win.position.set(p.x, 0.2 + p.y, p.z);
+          if (p.rotY) win.rotation.y = p.rotY;
+          houseGroup.add(win);
+
+          const frameGeo = new THREE.BoxGeometry(0.22, 0.03, 0.02);
+          const frame = new THREE.Mesh(frameGeo, windowFrameMat);
+          frame.position.set(p.x, 0.2 + p.y, p.z + (p.rotY ? 0 : 0.01));
+          if (p.rotY) frame.rotation.y = p.rotY;
+          houseGroup.add(frame);
+        });
+
+        const houseLight = new THREE.PointLight(0xffa522, 1.4, 3.2);
+        houseLight.position.set(0, 0.2 + config.h * 0.5, 0);
+        houseGroup.add(houseLight);
+
+        const houseScale = config.scale || 1.24;
+        houseGroup.position.set(config.x, 0, config.z);
+        houseGroup.rotation.y = config.rotY || 0;
+        houseGroup.scale.set(houseScale, houseScale, houseScale);
+
+        return houseGroup;
+      }
+
+      buildDetailedVillageHouses() {
+        const house1 = this.createDetailedHouse({ x: -1.85, z: 1.35, w: 0.95, h: 0.85, d: 0.85, roofH: 0.68, wallColor: 0x6e3b1f, rotY: 0.45, scale: 1.24 });
+        const house2 = this.createDetailedHouse({ x: 1.75, z: -1.45, w: 0.92, h: 1.28, d: 0.9, roofH: 0.88, wallColor: 0x5c2d12, rotY: -0.6, scale: 1.26 });
+        const house3 = this.createDetailedHouse({ x: 1.85, z: 1.35, w: 0.92, h: 0.78, d: 0.82, roofH: 0.62, wallColor: 0x8b4513, rotY: -0.35, scale: 1.24 });
+        const house4 = this.createDetailedHouse({ x: -1.80, z: -1.35, w: 0.86, h: 0.96, d: 0.9, roofH: 0.78, wallColor: 0x4a2511, rotY: 0.55, scale: 1.24 });
+        this.objectsGroup.add(house1, house2, house3, house4);
+      }
+
+      buildStreetLights() {
+        const streetlightConfigs = [
+          { x: -1.75, z: 2.15, color: 0xff9933 },
+          { x: -0.85, z: 1.15, color: 0x38bdf8 },
+          { x: 0.85, z: -0.55, color: 0xff5577 },
+          { x: 1.55, z: 0.25, color: 0x22ee88 },
+          { x: 1.15, z: 2.10, color: 0xffd700 }
+        ];
+
+        const postGeo = new THREE.CylinderGeometry(0.03, 0.045, 1.25, 12);
+        const postMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, metalness: 0.8, roughness: 0.3 });
+        const capGeo = new THREE.ConeGeometry(0.11, 0.1, 6);
+        const capMat = new THREE.MeshStandardMaterial({ color: 0x111111, metalness: 0.9 });
+
+        streetlightConfigs.forEach((cfg) => {
+          const postGroup = new THREE.Group();
+          const post = new THREE.Mesh(postGeo, postMat);
+          post.position.y = 0.625;
+          post.castShadow = true;
+          postGroup.add(post);
+
+          const cap = new THREE.Mesh(capGeo, capMat);
+          cap.position.y = 1.28;
+          postGroup.add(cap);
+
+          const bulbGeo = new THREE.SphereGeometry(0.068, 12, 12);
+          const bulbMat = new THREE.MeshBasicMaterial({ color: cfg.color });
+          const bulb = new THREE.Mesh(bulbGeo, bulbMat);
+          bulb.position.y = 1.18;
+          postGroup.add(bulb);
+
+          const light = new THREE.PointLight(cfg.color, 1.4, 2.8);
+          light.position.y = 1.18;
+          postGroup.add(light);
+
+          postGroup.position.set(cfg.x, 0, cfg.z);
+          postGroup.scale.set(1.22, 1.22, 1.22);
+          this.objectsGroup.add(postGroup);
+
+          this.streetLightsArray.push({ bulb: bulb, light: light, baseColor: cfg.color });
+        });
+      }
+
+      buildPineForest() {
+        const treePositions = [
+          { x: -2.85, z: -0.15, scale: 1.25 },
+          { x: -2.55, z: 0.55, scale: 1.05 },
+          { x: 2.80, z: -0.10, scale: 1.2 },
+          { x: 2.60, z: 0.55, scale: 1.0 },
+          { x: -0.95, z: -2.45, scale: 1.35 },
+          { x: 0.85, z: -2.50, scale: 1.28 },
+          { x: -0.05, z: -2.80, scale: 1.45 }
+        ];
+
+        const pineMat = new THREE.MeshStandardMaterial({ color: 0x094819, roughness: 0.8 });
+        const snowCapMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
+
+        treePositions.forEach(p => {
+          const pTree = new THREE.Group();
+          const trunk = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.11, 0.16, 0.65, 8),
+            new THREE.MeshStandardMaterial({ color: 0x331d0f })
+          );
+          trunk.position.y = 0.325;
+          pTree.add(trunk);
+
+          for (let i = 0; i < 3; i++) {
+            const r = 0.65 - i * 0.15;
+            const h = 0.88;
+            const y = 0.65 + i * 0.48;
+
+            const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 12), pineMat);
+            cone.position.y = y;
+            cone.castShadow = true;
+            pTree.add(cone);
+
+            const snowCap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.88, h * 0.36, 12), snowCapMat);
+            snowCap.position.y = y + 0.2;
+            pTree.add(snowCap);
+          }
+
+          pTree.position.set(p.x, 0, p.z);
+          pTree.scale.set(p.scale, p.scale, p.scale);
+          this.objectsGroup.add(pTree);
+        });
+      }
+
+      buildCentralChristmasTree() {
+        const treeGroup = new THREE.Group();
+        const pineMat = new THREE.MeshStandardMaterial({ color: 0x07521c, roughness: 0.75 });
+
+        const t1 = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.25, 16), pineMat);
+        t1.position.y = 0.62; t1.castShadow = true;
+        const t2 = new THREE.Mesh(new THREE.ConeGeometry(0.76, 1.08, 16), pineMat);
+        t2.position.y = 1.2; t2.castShadow = true;
+        const t3 = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.9, 16), pineMat);
+        t3.position.y = 1.78; t3.castShadow = true;
+
+        const trunk = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.16, 0.22, 0.7, 12),
+          new THREE.MeshStandardMaterial({ color: 0x331d0f, roughness: 0.9 })
+        );
+        trunk.position.y = 0.25;
+
+        const starGeo = new THREE.OctahedronGeometry(0.2, 0);
+        const starMat = new THREE.MeshStandardMaterial({ color: 0xffd700, emissive: 0xffaa00, emissiveIntensity: 1.1 });
+        const star = new THREE.Mesh(starGeo, starMat);
+        star.position.y = 2.32;
+
+        const starLight = new THREE.PointLight(0xffb700, 1.4, 2.8);
+        starLight.position.set(0, 2.32, 0);
+
+        treeGroup.add(trunk, t1, t2, t3, star, starLight);
+
+        const palette = [0xff2222, 0x22ff33, 0x38bdf8, 0xffcc00, 0xff00ff];
+        const totalLights = 32;
+
+        for (let i = 0; i < totalLights; i++) {
+          const progress = i / totalLights;
+          const angle = progress * Math.PI * 10;
+          const radius = 0.86 * (1 - progress * 0.8);
+          const y = 0.32 + progress * 1.75;
+
+          const x = Math.cos(angle) * radius;
+          const z = Math.sin(angle) * radius;
+          const color = palette[i % palette.length];
+
+          const bulb = new THREE.Mesh(
+            new THREE.SphereGeometry(0.052, 8, 8),
+            new THREE.MeshBasicMaterial({ color: color })
+          );
+          bulb.position.set(x, y, z);
+          bulb.visible = false;
+
+          const pLight = new THREE.PointLight(color, 0, 1.3);
+          pLight.position.set(x, y, z);
+
+          treeGroup.add(bulb, pLight);
+          this.treeLightsArray.push({ bulb: bulb, light: pLight, baseColor: color, offset: i * 0.5 });
+        }
+
+        treeGroup.position.set(0, 0, -0.25);
+        treeGroup.scale.set(1.38, 1.38, 1.38);
+        this.objectsGroup.add(treeGroup);
+      }
+
+      buildSnowman() {
+        const snowman = new THREE.Group();
+        const snowMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72, metalness: 0.04 });
+        const coalMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.85 });
+        const carrotMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.55 });
+        const scarfMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.75 });
+        const hatMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65 });
+        const woodMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 });
+
+        const bottomBall = new THREE.Mesh(new THREE.SphereGeometry(0.42, 28, 28), snowMat);
+        bottomBall.position.y = 0.36; bottomBall.castShadow = true; bottomBall.receiveShadow = true;
+        snowman.add(bottomBall);
+
+        const middleBall = new THREE.Mesh(new THREE.SphereGeometry(0.31, 28, 28), snowMat);
+        middleBall.position.y = 0.96; middleBall.castShadow = true; middleBall.receiveShadow = true;
+        snowman.add(middleBall);
+
+        const headBall = new THREE.Mesh(new THREE.SphereGeometry(0.22, 28, 28), snowMat);
+        headBall.position.y = 1.41; headBall.castShadow = true; headBall.receiveShadow = true;
+        snowman.add(headBall);
+
+        const buttonHeights = [1.08, 0.94, 0.80];
+        buttonHeights.forEach((by, idx) => {
+          const btn = new THREE.Mesh(new THREE.SphereGeometry(0.032, 12, 12), coalMat);
+          const angle = idx === 1 ? 0 : (idx === 0 ? -0.15 : 0.15);
+          btn.position.set(0, by, 0.30 - Math.abs(angle) * 0.08);
+          snowman.add(btn);
+        });
+
+        const eyeLeft = new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 12), coalMat);
+        eyeLeft.position.set(-0.075, 1.46, 0.195);
+        const eyeRight = new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 12), coalMat);
+        eyeRight.position.set(0.075, 1.46, 0.195);
+        snowman.add(eyeLeft, eyeRight);
+
+        const noseGeo = new THREE.ConeGeometry(0.036, 0.22, 16);
+        const nose = new THREE.Mesh(noseGeo, carrotMat);
+        nose.rotation.x = Math.PI / 2;
+        nose.position.set(0, 1.40, 0.30);
+        nose.castShadow = true;
+        snowman.add(nose);
+
+        const smileCount = 5;
+        for (let i = 0; i < smileCount; i++) {
+          const t = (i / (smileCount - 1)) - 0.5;
+          const sx = t * 0.16;
+          const sy = 1.32 + Math.pow(t, 2) * 0.08;
+          const sz = Math.sqrt(Math.max(0.01, 0.215 * 0.215 - sx * sx));
+          const dot = new THREE.Mesh(new THREE.SphereGeometry(0.016, 10, 10), coalMat);
+          dot.position.set(sx, sy, sz);
+          snowman.add(dot);
+        }
+
+        const scarfRing = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.048, 14, 32), scarfMat);
+        scarfRing.rotation.x = Math.PI / 2; scarfRing.position.y = 1.21; scarfRing.castShadow = true;
+        snowman.add(scarfRing);
+
+        const scarfTail1 = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.32, 0.03), scarfMat);
+        scarfTail1.position.set(0.14, 1.04, 0.22); scarfTail1.rotation.z = -0.18; scarfTail1.rotation.x = -0.12;
+        snowman.add(scarfTail1);
+
+        const scarfTail2 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.25, 0.03), scarfMat);
+        scarfTail2.position.set(0.19, 1.07, 0.19); scarfTail2.rotation.z = -0.32;
+        snowman.add(scarfTail2);
+
+        const hatGroup = new THREE.Group();
+        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.03, 28), hatMat);
+        brim.castShadow = true; hatGroup.add(brim);
+        const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.17, 0.26, 28), hatMat);
+        crown.position.y = 0.14; crown.castShadow = true; hatGroup.add(crown);
+        const ribbon = new THREE.Mesh(new THREE.CylinderGeometry(0.172, 0.174, 0.05, 28), scarfMat);
+        ribbon.position.y = 0.04; hatGroup.add(ribbon);
+        hatGroup.position.set(0.02, 1.60, -0.01); hatGroup.rotation.z = -0.08;
+        snowman.add(hatGroup);
+
+        const leftArmGroup = new THREE.Group();
+        const leftStick = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.025, 0.56, 8), woodMat);
+        leftStick.position.y = 0.28; leftArmGroup.add(leftStick);
+        const leftTwig = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.014, 0.18, 6), woodMat);
+        leftTwig.position.set(0.05, 0.44, 0); leftTwig.rotation.z = -0.65; leftArmGroup.add(leftTwig);
+        leftArmGroup.position.set(-0.27, 1.02, 0.02); leftArmGroup.rotation.z = 1.05; leftArmGroup.rotation.y = 0.25;
+        snowman.add(leftArmGroup);
+
+        const rightArmGroup = new THREE.Group();
+        const rightStick = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.025, 0.56, 8), woodMat);
+        rightStick.position.y = 0.28; rightArmGroup.add(rightStick);
+        const rightTwig = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.014, 0.18, 6), woodMat);
+        rightTwig.position.set(-0.05, 0.44, 0); rightTwig.rotation.z = 0.65; rightArmGroup.add(rightTwig);
+        rightArmGroup.position.set(0.27, 1.02, 0.02); rightArmGroup.rotation.z = -0.85; rightArmGroup.rotation.y = -0.25;
+        snowman.add(rightArmGroup);
+
+        const snowmanSpotlight = new THREE.PointLight(0xe0f2fe, 0.9, 2.5);
+        snowmanSpotlight.position.set(0.2, 1.8, 0.9);
+        snowman.add(snowmanSpotlight);
+
+        snowman.position.set(0.05, 0, 1.55);
+        snowman.rotation.y = -0.15;
+        snowman.scale.set(1.18, 1.18, 1.18);
+
+        this.snowmanGroup = snowman;
+        this.objectsGroup.add(snowman);
+      }
+
+      render() {
+        if (!this.renderer) return;
+        this.orbitControls.update();
+        this.renderer.render(this.scene, this.camera);
+      }
+
+      dispose() {
+        if (this.orbitControls) this.orbitControls.dispose();
+        if (this.renderer) {
+          this.renderer.dispose();
+          if (this.renderer.domElement && this.renderer.domElement.parentNode) {
+            this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);
+          }
+        }
+      }
+    }
+
+    class GlobeInteractions {
+      constructor(modelInstance) {
+        this.model = modelInstance;
+        this.states = {
+          lightsActive: false,
+          snowRainActive: false,
+          musicPlaying: false
+        };
+
+        this.totalFlakeCount = 1400;
+        this.ambientFlakeCount = 120;
+        this.snowSystem = null;
+        this.flakeVelocities = [];
+        this.snowBurstTimer = null;
+
+        this.audioCtx = null;
+        this.melodyTimer = null;
+        this.melody = [
+          { note: 329.63, duration: 0.25 },
+          { note: 329.63, duration: 0.25 },
+          { note: 329.63, duration: 0.5 },
+          { note: 329.63, duration: 0.25 },
+          { note: 329.63, duration: 0.25 },
+          { note: 329.63, duration: 0.5 },
+          { note: 329.63, duration: 0.25 },
+          { note: 392.00, duration: 0.25 },
+          { note: 261.63, duration: 0.375 },
+          { note: 293.66, duration: 0.125 },
+          { note: 329.63, duration: 0.75 }
+        ];
+
+        this.initSnowParticles();
+      }
+
+      createRoundSnowTexture() {
+        const canvas = document.createElement('canvas');
+        canvas.width = 64; canvas.height = 64;
+        const ctx = canvas.getContext('2d');
+        const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+        gradient.addColorStop(0, 'rgba(255, 255, 255, 1.0)');
+        gradient.addColorStop(0.3, 'rgba(255, 255, 255, 0.8)');
+        gradient.addColorStop(0.7, 'rgba(235, 245, 255, 0.3)');
+        gradient.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
+        ctx.fillStyle = gradient;
+        ctx.beginPath(); ctx.arc(32, 32, 32, 0, Math.PI * 2); ctx.fill();
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.needsUpdate = true;
+        return texture;
+      }
+
+      respawnParticle(idx, positions, forceTop = false) {
+        const minY = forceTop ? 1.0 : -1.95;
+        const maxY = 3.25;
+        const y = minY + Math.random() * (maxY - minY);
+        const maxR = Math.sqrt(Math.max(0, 3.35 * 3.35 - y * y)) * 0.88;
+        const r = Math.sqrt(Math.random()) * maxR;
+        const theta = Math.random() * Math.PI * 2;
+        positions[idx] = r * Math.cos(theta);
+        positions[idx + 1] = y;
+        positions[idx + 2] = r * Math.sin(theta);
+      }
+
+      initSnowParticles() {
+        const particleGeo = new THREE.BufferGeometry();
+        const positions = new Float32Array(this.totalFlakeCount * 3);
+        for (let i = 0; i < this.totalFlakeCount; i++) {
+          this.respawnParticle(i * 3, positions, false);
+          this.flakeVelocities.push(0.005 + Math.random() * 0.008);
+        }
+        particleGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        particleGeo.setDrawRange(0, this.ambientFlakeCount);
+
+        const particleMat = new THREE.PointsMaterial({
+          size: 0.11,
+          map: this.createRoundSnowTexture(),
+          transparent: true,
+          opacity: 0.95,
+          blending: THREE.NormalBlending,
+          depthWrite: false,
+          alphaTest: 0.01
+        });
+
+        this.snowSystem = new THREE.Points(particleGeo, particleMat);
+        this.snowSystem.renderOrder = 1;
+        this.model.globeGroup.add(this.snowSystem);
+      }
+
+      toggleLights() {
+        this.states.lightsActive = !this.states.lightsActive;
+        this.model.treeLightsArray.forEach(item => {
+          item.bulb.visible = this.states.lightsActive;
+          item.light.intensity = this.states.lightsActive ? 1.4 : 0;
+        });
+        this.model.streetLightsArray.forEach(item => {
+          item.light.intensity = this.states.lightsActive ? 2.5 : 1.4;
+        });
+        return this.states.lightsActive;
+      }
+
+      triggerSnowBurst(durationMs = 1500) {
+        this.states.snowRainActive = true;
+        this.snowSystem.geometry.setDrawRange(0, this.totalFlakeCount);
+        if (this.snowBurstTimer) clearTimeout(this.snowBurstTimer);
+        this.snowBurstTimer = setTimeout(() => {
+          this.states.snowRainActive = false;
+          if (this.snowSystem) this.snowSystem.geometry.setDrawRange(0, this.ambientFlakeCount);
+        }, durationMs);
+      }
+
+      playMusicOneLoop() {
+        if (this.states.musicPlaying) return;
+        if (!this.audioCtx) {
+          this.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (this.audioCtx.state === 'suspended') this.audioCtx.resume();
+        this.states.musicPlaying = true;
+        this.executeMelodyLoop(0);
+      }
+
+      executeMelodyLoop(noteIdx) {
+        if (!this.states.musicPlaying || noteIdx >= this.melody.length) {
+          this.states.musicPlaying = false;
+          return;
+        }
+        const currentNote = this.melody[noteIdx];
+        this.triggerSynthNote(currentNote.note, currentNote.duration);
+        this.melodyTimer = setTimeout(() => {
+          this.executeMelodyLoop(noteIdx + 1);
+        }, currentNote.duration * 1000 + 40);
+      }
+
+      triggerSynthNote(freq, duration) {
+        if (!this.audioCtx || this.audioCtx.state === 'closed') return;
+        try {
+          const osc = this.audioCtx.createOscillator();
+          const gain = this.audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, this.audioCtx.currentTime);
+          gain.gain.setValueAtTime(0, this.audioCtx.currentTime);
+          gain.gain.linearRampToValueAtTime(0.2, this.audioCtx.currentTime + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.001, this.audioCtx.currentTime + duration);
+          osc.connect(gain);
+          gain.connect(this.audioCtx.destination);
+          osc.start();
+          osc.stop(this.audioCtx.currentTime + duration);
+        } catch (e) {}
+      }
+
+      update(elapsedTime) {
+        if (this.model.snowmanGroup) {
+          this.model.snowmanGroup.rotation.z = Math.sin(elapsedTime * 2.2) * 0.045;
+        }
+        if (this.states.lightsActive) {
+          this.model.treeLightsArray.forEach((item) => {
+            const cycle = Math.sin(elapsedTime * 6 + item.offset);
+            item.light.intensity = 0.5 + (cycle + 1) * 0.9;
+          });
+          this.model.streetLightsArray.forEach((item, idx) => {
+            const cycle = Math.sin(elapsedTime * 4 + idx);
+            item.light.intensity = 1.8 + cycle * 0.7;
+          });
+        }
+
+        const positions = this.snowSystem.geometry.attributes.position.array;
+        const activeCount = this.states.snowRainActive ? this.totalFlakeCount : this.ambientFlakeCount;
+        const speedMultiplier = this.states.snowRainActive ? 3.5 : 0.6;
+
+        for (let i = 0; i < activeCount; i++) {
+          const idx = i * 3;
+          positions[idx + 1] -= this.flakeVelocities[i] * speedMultiplier;
+          positions[idx] += Math.sin(elapsedTime * 1.5 + i) * 0.0018 * speedMultiplier;
+          positions[idx + 2] += Math.cos(elapsedTime * 1.5 + i) * 0.0018 * speedMultiplier;
+
+          const y = positions[idx + 1];
+          const x = positions[idx];
+          const z = positions[idx + 2];
+          const distSq = x * x + y * y + z * z;
+          if (y < -1.95 || distSq > 3.35 * 3.35) {
+            this.respawnParticle(idx, positions, true);
+          }
+        }
+        this.snowSystem.geometry.attributes.position.needsUpdate = true;
+      }
+
+      dispose() {
+        this.states.musicPlaying = false;
+        if (this.snowBurstTimer) clearTimeout(this.snowBurstTimer);
+        if (this.melodyTimer) clearTimeout(this.melodyTimer);
+        if (this.audioCtx && this.audioCtx.state !== 'closed') {
+          try { this.audioCtx.close(); } catch (e) {}
+        }
+      }
+    }
+
+    class GlobeControls {
+      constructor(interactionsInstance) {
+        this.interactions = interactionsInstance;
+        this.modelURL = "https://teachablemachine.withgoogle.com/models/sykDZbmXv/";
+        this.recognizer = null;
+        this.disposed = false;
+
+        this.cooldownActive = false;
+        this.cooldownTimeMs = 700;
+
+        this.btnStart = document.getElementById('btn-start-ai');
+        this.btnText = document.getElementById('ai-btn-text');
+        this.btnIcon = document.getElementById('ai-btn-icon');
+        this.statusBadge = document.getElementById('ai-status-badge');
+        this.labelContainer = document.getElementById('globe-label-container');
+
+        this.cardClap = document.getElementById('card-clap');
+        this.cardWhoosh = document.getElementById('card-whoosh');
+        this.cardHoHo = document.getElementById('card-hoho');
+
+        this.resetUI();
+        this.bindUIEvents();
+      }
+
+      resetUI() {
+        this.btnText.textContent = "Start Sound Controls";
+        this.btnIcon.textContent = "🎙️";
+        this.btnStart.classList.remove('from-emerald-500', 'to-emerald-700');
+        this.btnStart.classList.add('from-amber-500', 'to-red-600');
+        this.statusBadge.textContent = "Offline";
+        this.statusBadge.className = "px-2 py-0.5 rounded text-[10px] bg-gray-800 text-gray-400 font-semibold";
+        this.labelContainer.innerHTML = '<div class="text-gray-400 italic">Click "Start Sound Controls" to enable mic</div>';
+      }
+
+      bindUIEvents() {
+        this.btnStart.onclick = () => this.initSoundModel();
+        this.cardClap.onclick = () => this.triggerClapAction();
+        this.cardWhoosh.onclick = () => this.triggerWhooshAction();
+        this.cardHoHo.onclick = () => this.triggerHoHoAction();
+      }
+
+      async createModel() {
+        const checkpointURL = this.modelURL + "model.json";
+        const metadataURL = this.modelURL + "metadata.json";
+        const recognizer = speechCommands.create("BROWSER_FFT", undefined, checkpointURL, metadataURL);
+        await recognizer.ensureModelLoaded();
+        return recognizer;
+      }
+
+      async initSoundModel() {
+        if (this.recognizer) return;
+        this.btnText.textContent = "Loading AI Model...";
+        this.btnIcon.textContent = "⏳";
+
+        try {
+          this.recognizer = await this.createModel();
+          if (this.disposed) {
+            this.recognizer = null;
+            return;
+          }
+          const classLabels = this.recognizer.wordLabels();
+
+          this.btnText.textContent = "Listening Live";
+          this.btnIcon.textContent = "🔴";
+          this.btnStart.classList.replace('from-amber-500', 'from-emerald-500');
+          this.btnStart.classList.replace('to-red-600', 'to-emerald-700');
+
+          this.statusBadge.textContent = "Listening";
+          this.statusBadge.className = "px-2 py-0.5 rounded text-[10px] bg-emerald-900 text-emerald-300 font-semibold animate-pulse";
+
+          this.labelContainer.innerHTML = '';
+          classLabels.forEach(() => {
+            const row = document.createElement('div');
+            row.className = "flex justify-between items-center bg-gray-900/80 px-2 py-1 rounded border border-gray-800";
+            this.labelContainer.appendChild(row);
+          });
+
+          this.recognizer.listen(result => {
+            if (this.disposed) return;
+            const scores = result.scores;
+            let highestScore = 0;
+            let highestClassIndex = -1;
+
+            for (let i = 0; i < classLabels.length; i++) {
+              const score = scores[i];
+              const labelName = classLabels[i];
+
+              if (this.labelContainer.childNodes[i]) {
+                const percentage = (score * 100).toFixed(0);
+                this.labelContainer.childNodes[i].innerHTML = `
+                  <span class="font-sans text-gray-300">${labelName}</span>
+                  <span class="font-mono ${score > 0.75 ? 'text-amber-400 font-bold' : 'text-gray-500'}">${percentage}%</span>
+                `;
+              }
+
+              if (score > highestScore) {
+                highestScore = score;
+                highestClassIndex = i;
+              }
+            }
+
+            if (highestScore >= 0.75 && highestClassIndex !== -1 && !this.cooldownActive) {
+              const matchedLabel = classLabels[highestClassIndex].toLowerCase();
+              if (matchedLabel.includes('clap')) this.triggerClapAction();
+              else if (matchedLabel.includes('whoosh')) this.triggerWhooshAction();
+              else if (matchedLabel.includes('ho')) this.triggerHoHoAction();
+            }
+          }, {
+            includeSpectrogram: false,
+            probabilityThreshold: 0.75,
+            invokeCallbackOnNoiseAndUnknown: true,
+            overlapFactor: 0.50
+          });
+        } catch (err) {
+          console.error("Failed to load Teachable Machine audio model:", err);
+          this.btnText.textContent = "Mic Access Denied / Error";
+          this.btnIcon.textContent = "⚠️";
+        }
+      }
+
+      activateCooldown() {
+        this.cooldownActive = true;
+        setTimeout(() => { this.cooldownActive = false; }, this.cooldownTimeMs);
+      }
+
+      triggerClapAction() {
+        this.activateCooldown();
+        this.interactions.toggleLights();
+        this.flashCard(this.cardClap, 'border-amber-400');
+      }
+
+      triggerWhooshAction() {
+        this.activateCooldown();
+        this.interactions.triggerSnowBurst(1500);
+        this.flashCard(this.cardWhoosh, 'border-sky-400');
+      }
+
+      triggerHoHoAction() {
+        this.activateCooldown();
+        this.interactions.playMusicOneLoop();
+        this.flashCard(this.cardHoHo, 'border-emerald-400');
+      }
+
+      flashCard(cardElement, borderClass) {
+        cardElement.classList.add('trigger-active', borderClass);
+        setTimeout(() => { cardElement.classList.remove('trigger-active', borderClass); }, 1200);
+      }
+
+      dispose() {
+        this.disposed = true;
+        if (this.recognizer) {
+          try {
+            if (this.recognizer.isListening()) this.recognizer.stopListening();
+          } catch (e) {}
+          this.recognizer = null;
+        }
+      }
+    }
+
+    /* Lifecycle Wrapper for Snow Globe App */
+    class GlobeApp {
+      constructor() {
+        this.viewEl = document.getElementById("view-globe");
+        this.container = document.getElementById("webgl-container");
+        this.model = null;
+        this.interactions = null;
+        this.controls = null;
+        this.clock = null;
+        this.rafId = null;
+        this.destroyed = false;
+      }
+
+      mount() {
+        this.destroyed = false;
+        this.viewEl.classList.remove("hidden");
+
+        this.model = new SnowGlobeModel(this.container);
+        this.interactions = new GlobeInteractions(this.model);
+        this.controls = new GlobeControls(this.interactions);
+        this.clock = new THREE.Clock();
+
+        this._onResize = () => {
+          if (!this.model) return;
+          this.model.camera.aspect = window.innerWidth / window.innerHeight;
+          this.model.camera.updateProjectionMatrix();
+          this.model.renderer.setSize(window.innerWidth, window.innerHeight);
+          this.model.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        };
+        window.addEventListener("resize", this._onResize);
+
+        const animate = () => {
+          if (this.destroyed) return;
+          this.rafId = requestAnimationFrame(animate);
+          const elapsedTime = this.clock.getElapsedTime();
+          this.model.globeGroup.rotation.y = Math.sin(elapsedTime * 0.1) * 0.07;
+          this.interactions.update(elapsedTime);
+          this.model.render();
+        };
+        animate();
+      }
+
+      destroy() {
+        this.destroyed = true;
+        if (this.rafId) cancelAnimationFrame(this.rafId);
+        if (this._onResize) window.removeEventListener("resize", this._onResize);
+        if (this.controls) { this.controls.dispose(); this.controls = null; }
+        if (this.interactions) { this.interactions.dispose(); this.interactions = null; }
+        if (this.model) { this.model.dispose(); this.model = null; }
+        this.viewEl.classList.add("hidden");
+      }
+    }
+
+
+    /* ############################################################
+       SECTION C: APP ROUTER (BOOTSTRAPPER)
+       ############################################################ */
+    class AppRouter {
+      constructor() {
+        this.launcherEl = document.getElementById("view-launcher");
+        this.quitBtn = document.getElementById("btn-global-quit");
+
+        this.apps = {
+          sleigh: new SleighApp(),
+          globe: new GlobeApp(),
+        };
+        this.activeApp = null;
+
+        document.getElementById("launch-sleigh").onclick = () => this.launch("sleigh");
+        document.getElementById("launch-globe").onclick  = () => this.launch("globe");
+        this.quitBtn.onclick = () => this.returnToMenu();
+      }
+
+      launch(appKey) {
+        if (this.activeApp) this.activeApp.destroy();
+        this.launcherEl.classList.add("hidden");
+        this.quitBtn.classList.remove("hidden");
+
+        this.activeApp = this.apps[appKey];
+        this.activeApp.mount();
+      }
+
+      returnToMenu() {
+        if (this.activeApp) {
+          this.activeApp.destroy();
+          this.activeApp = null;
+        }
+        this.quitBtn.classList.add("hidden");
+        this.launcherEl.classList.remove("hidden");
+      }
+    }
+
+    // Boot the unified launcher
+    new AppRouter();
+  </script>
+</body>
+</html>
